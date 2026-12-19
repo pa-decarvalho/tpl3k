@@ -9,7 +9,7 @@ run by tpl3k's own tests.
 ```console
 $ tpl3k init --project web-shop
 $ cd web-shop
-$ tpl3k set shared.project_name=web-shop
+$ echo 'project_name = "web-shop"' >> .tpl3k/project.toml   # under [shared]
 $ tpl3k add https://gitlab.example.com/templates/base
 $ tpl3k add https://gitlab.example.com/templates/python
 $ tpl3k add https://gitlab.example.com/templates/ci

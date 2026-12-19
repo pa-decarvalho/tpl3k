@@ -311,7 +311,9 @@ fn base_python_and_ci() {
 
     // The name first: README.md is create-only.
     tpl3k(app, &["init"], 0);
-    tpl3k(app, &["set", "shared.project_name=web-shop"], 0);
+    let manifest = app.join(".tpl3k/project.toml");
+    let text = read(app, ".tpl3k/project.toml") + "project_name = \"web-shop\"\n";
+    fs::write(&manifest, text).unwrap();
     tpl3k(app, &["add", "git+../base"], 0);
     tpl3k(app, &["add", "git+../python"], 0);
     tpl3k(app, &["add", "git+../ci"], 0);

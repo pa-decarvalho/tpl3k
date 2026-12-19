@@ -212,7 +212,7 @@ fn several_layers() {
 }
 
 #[test]
-fn add_set_and_remove() {
+fn add_and_remove() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     tpl3k(d, &["init", FIXTURE]);
@@ -228,18 +228,8 @@ fn add_set_and_remove() {
     assert_eq!(read(d, "ci.txt"), "test\n");
     assert!(read(d, ".tpl3k/project.toml").contains("src = \"ci\""));
 
-    tpl3k(d, &["set", "ci.stage=deploy"]);
-    assert_eq!(read(d, "ci.txt"), "deploy\n");
-    // 3.13 is a choice's text, not a float.
-    tpl3k(d, &["set", "python.python_version=3.13"]);
-    assert!(read(d, "pyproject.toml").contains(">=3.13"));
-    tpl3k(d, &["set", "shared.project_name=other-app"]);
-    assert!(d.join("src/other_app/__init__.py").exists());
-
     // Refused: the manifest is left as it was.
     let manifest = read(d, ".tpl3k/project.toml");
-    tpl3k_code(d, &["set", "python.python_version=2.7"], 1);
-    tpl3k_code(d, &["set", "nope.x=1"], 1);
     tpl3k_code(d, &["add", "ci"], 1);
     assert_eq!(read(d, ".tpl3k/project.toml"), manifest);
 

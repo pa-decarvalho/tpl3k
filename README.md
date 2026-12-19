@@ -97,12 +97,11 @@ conflict is open.
 | `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--layer <name>` |
 | `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync |
 | `remove <name>` | Remove a layer, then sync: its unchanged files are deleted, the changed ones kept |
-| `set <layer>.<key>=<value>` | Change an answer (`shared.<key>` for `[shared]`), then sync; the value is TOML, else text |
 | `diff [<path>]` | Show what a sync would change |
 | `status` | Each generated file: unchanged, changed, deleted or in conflict |
 | `resolve <path>` | Mark a conflict as resolved |
 | `outdated` | List the templates that have a newer version |
-| `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it), then sync |
+| `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it); in a terminal, change the answers in the questions' screen; then sync |
 | `check` | Fail (exit 3) on drift or an open conflict, for CI |
 | `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
 | `completions <shell>` | Print the completion script of a shell |

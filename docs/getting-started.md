@@ -60,11 +60,14 @@ said; its files are kept, or become conflicts, as at any sync.
 A question shown or hidden by another's answer (`when`) follows it as you
 type, and `validate` is checked before the popup closes. Only an answer that differs from the default goes to the manifest: keep a
 default and the project follows the template's, when a new release changes
-it (`tpl3k set` freezes it). Without a terminal, or with `--no-input`, the
+it (an answer changed in `upgrade`'s screen is frozen). Without a terminal, or with `--no-input`, the
 defaults are taken. When a new release of a template adds questions, the
 next sync (or `upgrade`) shows them in the same screen, `NEW QUESTIONS`,
 their default filled in; without a terminal it asks only a new question
-without a default.
+without a default. To change your answers, run `tpl3k upgrade`: in a
+terminal it shows every question, your answers filled in, also without a
+new release (`--no-input`: not). In a script, edit `.tpl3k/project.toml`,
+then `tpl3k sync`.
 
 To read and answer them in a file instead, stop before the sync:
 
@@ -99,7 +102,7 @@ $ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example \
     --project my-app -a project_name=my-app -a python_version=3.13
 ```
 
-A value is read as in `tpl3k set`: `8080` an integer, `true` a boolean,
+A value is read as TOML: `8080` an integer, `true` a boolean,
 `["a", "b"]` a list, anything else a text.
 
 A file holds the same answers, in TOML:
