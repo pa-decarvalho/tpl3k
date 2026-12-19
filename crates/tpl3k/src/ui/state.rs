@@ -46,10 +46,13 @@ pub fn typed_text(editor: &TextArea) -> String {
     editor.lines().join("\n")
 }
 
-/// A key that would break a text of one line: Tab, Ctrl-M, Ctrl-J (Enter is its end).
-fn breaks_line(key: KeyEvent) -> bool {
+/// A key in a text: Ctrl-M and Ctrl-J are Enter (a terminal may send its Enter as one).
+fn in_text(key: KeyEvent) -> KeyEvent {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    key.code == KeyCode::Tab || ctrl && matches!(key.code, KeyCode::Char('m' | 'j'))
+    match key.code {
+        KeyCode::Char('m' | 'j') if ctrl => KeyEvent::from(KeyCode::Enter),
+        _ => key,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -430,7 +433,13 @@ impl<'a> Form<'a> {
     /// A text pasted in the open text, on one line when it takes one.
     fn paste(&mut self, pasted: &str) {
         let multiline = self.fields[self.current()].q.multiline;
-        let pasted = pasted.replace("\r\n", "\n");
+        // No control character in an answer: a terminal would obey it once printed.
+        let pasted: String = pasted
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .chars()
+            .filter(|&c| c == '\n' || !c.is_control())
+            .collect();
         match &mut self.mode {
             Mode::Edit { text, .. } if multiline => drop(text.insert_str(pasted)),
             Mode::Edit { text, .. }
@@ -443,6 +452,7 @@ impl<'a> Form<'a> {
 
     /// A key in the open popup.
     fn popup(&mut self, key: KeyEvent) {
+        let key = in_text(key);
         let code = key.code;
         let i = self.current();
         let folder = self.is_folder(i);
@@ -461,7 +471,8 @@ impl<'a> Form<'a> {
                         Err(why) => *error = Some(why),
                     }
                 }
-                _ if !f.q.multiline && breaks_line(key) => {}
+                // A Tab breaks no text of one line.
+                KeyCode::Tab if !f.q.multiline => {}
                 _ => drop(text.input(key)),
             },
             Mode::Pick(at) => {
@@ -511,7 +522,7 @@ impl<'a> Form<'a> {
                 }
                 (Some(_), KeyCode::Esc) => {}
                 (Some(mut buffer), _) => {
-                    if !breaks_line(key) {
+                    if code != KeyCode::Tab {
                         buffer.input(key);
                     }
                     *typing = Some(buffer);
@@ -534,7 +545,11 @@ impl<'a> Form<'a> {
                     *typing = Some(editor(""));
                 }
                 (None, KeyCode::Enter) => {
-                    *typing = Some(editor(items.get(*at).map_or("", String::as_str)));
+                    // An item is typed on one line.
+                    let item = items
+                        .get(*at)
+                        .map_or(String::new(), |i| i.replace('\n', " "));
+                    *typing = Some(editor(&item));
                 }
                 (None, KeyCode::Esc | KeyCode::Tab) => {
                     f.value = toml::Value::Array(items.drain(..).map(Into::into).collect());
@@ -935,7 +950,7 @@ default = {}
         press(&mut form, &[KeyCode::Enter, KeyCode::Home]);
         press(&mut form, &typed("my"));
         // A text of one line: a paste's lines joined, a Tab ignored.
-        form.paste("x\r\ny");
+        form.paste("x\r\ny\x1b");
         press(&mut form, &[KeyCode::Tab, KeyCode::Right, KeyCode::Delete]);
         let Mode::Edit { text, .. } = &form.mode else {
             panic!("{:?}", form.mode);

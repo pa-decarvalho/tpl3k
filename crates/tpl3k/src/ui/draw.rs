@@ -317,7 +317,8 @@ fn popup(frame: &mut Frame, body: Rect, form: &Form) {
     // The line of the cursor stays in a popup too small for every line.
     let cursor_line = match &form.mode {
         Mode::Pick(at) | Mode::List { at, .. } => 2 + at,
-        Mode::Edit { text, .. } => 2 + text.cursor().0,
+        // Why it was refused, below the text, stays in view.
+        Mode::Edit { text, error: None } => 2 + text.cursor().0,
         _ => lines.len() - 1,
     };
     let below = u16::try_from(cursor_line + 1).unwrap_or(u16::MAX);
