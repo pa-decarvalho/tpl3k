@@ -1,4 +1,4 @@
-//! The questions of a layer generated for the first time, in one screen (ratatui).
+//! The questions of the layers generated for the first time, in one screen (ratatui).
 
 mod draw;
 mod state;
@@ -11,14 +11,23 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
 
-use state::{Form, Outcome};
+use state::{Form, Outcome, Screen};
 
-/// Where the screen is: the manifest's layers, the one asked, the template.
+/// A layer asked: one tab.
+pub struct Page<'a> {
+    /// Its place in the manifest's layers.
+    pub layer: usize,
+    pub spec: &'a TemplateSpec,
+    /// The answers it already has (`[shared]`, the manifest's): not asked.
+    pub given: toml::Table,
+    /// Its template's name and version, shown in the header.
+    pub template: String,
+}
+
+/// Where the screen is: the manifest's layers, the page shown first.
 pub struct Context<'a> {
     pub layers: Vec<&'a str>,
     pub current: usize,
-    /// Its name and version, shown in the header.
-    pub template: String,
     /// Why the answers of the screen before were refused (the template's `[[checks]]`).
     pub refused: Option<String>,
     /// A new project's folder (`init`): the first row, before the template's questions.
@@ -27,37 +36,46 @@ pub struct Context<'a> {
 
 /// What the user generates with.
 pub struct Filled {
-    pub answers: toml::Table,
+    /// By page.
+    pub answers: Vec<toml::Table>,
     /// The folder of the first row, when there is one.
     pub folder: Option<String>,
 }
 
-/// The answers of the questions not in `given`, or `None` when the user cancels. `typed`: the
-/// answers of the screen before, when they were refused.
-pub fn ask(
-    spec: &TemplateSpec,
-    given: &toml::Table,
-    typed: &toml::Table,
-    at: &Context,
-) -> io::Result<Option<Filled>> {
+/// The answers of each page's questions not given, or `None` when the user cancels. `typed`:
+/// the answers of the screen before, by page, when they were refused.
+pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Option<Filled>> {
     let folder = at.folder.as_ref().map(|f| folder_question(f));
-    let mut form = Form::new(spec, given, typed, folder.as_ref());
-    if form.visible().is_empty() {
-        let answers = toml::Table::new();
-        return Ok(Some(Filled {
-            answers,
-            folder: None,
-        }));
+    let forms = pages
+        .iter()
+        .zip(typed)
+        .enumerate()
+        .map(|(i, (page, typed))| {
+            // The folder is the first page's first row.
+            let folder = folder.as_ref().filter(|_| i == 0);
+            Form::new(page.spec, &page.given, typed, folder)
+        });
+    let mut screen = Screen::new(forms.collect(), at.current);
+    let filled = |screen: &Screen| {
+        let mut answers = vec![toml::Table::new(); pages.len()];
+        for (page, form) in &screen.forms {
+            answers[*page] = form.answers();
+        }
+        let folder = screen.forms.first().and_then(|(_, form)| form.folder());
+        Filled { answers, folder }
+    };
+    if screen.forms.is_empty() {
+        return Ok(Some(filled(&screen)));
     }
     let mut terminal = ratatui::try_init()?;
     // Without the mouse, the keys still work.
     let _ = execute!(io::stdout(), EnableMouseCapture);
     let outcome = (|| loop {
-        terminal.draw(|f| draw::draw(f, at, &mut form))?;
+        terminal.draw(|f| draw::draw(f, at, pages, &mut screen))?;
         let outcome = match event::read()? {
             // Windows also sends the key's release.
-            Event::Key(key) if key.kind == KeyEventKind::Press => form.key(key),
-            Event::Mouse(mouse) => form.mouse(mouse),
+            Event::Key(key) if key.kind == KeyEventKind::Press => screen.key(key),
+            Event::Mouse(mouse) => screen.mouse(mouse),
             _ => Outcome::Open,
         };
         if outcome != Outcome::Open {
@@ -66,11 +84,7 @@ pub fn ask(
     })();
     let _ = execute!(io::stdout(), DisableMouseCapture);
     ratatui::restore();
-    let filled = || Filled {
-        answers: form.answers(),
-        folder: form.folder(),
-    };
-    Ok((outcome? == Outcome::Generate).then(filled))
+    Ok((outcome? == Outcome::Generate).then(|| filled(&screen)))
 }
 
 /// The folder's row: a text, `--project` by default.

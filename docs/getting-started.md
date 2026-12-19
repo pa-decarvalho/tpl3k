@@ -36,7 +36,10 @@ minor for `0.x`).
 ### See every question first
 
 In a terminal, `init` and `add` show every question in one screen, its
-default filled in. Change what you want, then Generate:
+default filled in. Change what you want, then Generate. Several layers
+generated for the first time (a manifest written by hand, or `add` with
+`--no-sync`) are in the same screen, one tab each; Generate checks them all
+and generates them together:
 
 | Key | Does |
 | --- | --- |
@@ -44,6 +47,7 @@ default filled in. Change what you want, then Generate:
 | Enter | edit it: a text, a choice, a list item by item; a yes/no flips |
 | ← → | the previous or next choice |
 | `r` | back to the default |
+| `[` `]`, a click on a tab | the previous or next layer |
 | Tab | to the Cancel and Generate buttons (a click works too) |
 | Ctrl-S | generate |
 | Esc, Ctrl-C | cancel |
