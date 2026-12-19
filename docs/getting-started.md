@@ -129,7 +129,8 @@ $ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example \
 ```
 
 An `--answer` wins over the file: here `use_click` is `false`. The answers go into the manifest, as
-if written there.
+if written there. Without a terminal tpl3k asks nothing: a question left
+without an answer or a default is an error.
 
 `init` takes several templates too, the layers in that order, asked in one
 screen (a tab each). An answer without a prefix then goes to `[shared]`, seen
@@ -140,8 +141,9 @@ the file, is the `ci` layer's only:
 $ tpl3k init gh:pa-decarvalho/tpl3k-template-example ./ci --project my-app \
     -a project_name=my-app -a ci.stage=deploy
 ```
- Without a terminal tpl3k asks nothing: a question left
-without an answer or a default is an error.
+
+A layer's answer wins over `[shared]`, also one from the file over an
+`--answer` without a prefix.
 
 ## Edit it
 
