@@ -86,13 +86,13 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
         let line = Span::styled(format!(" ✗ {why}"), fg(RED).add_modifier(Modifier::BOLD));
         frame.render_widget(line, refused);
     }
-    questions(frame, body.inner(Margin::new(1, 0)), form);
+    questions(frame, body.inner(Margin::new(1, 0)), form, page.new);
     neon(frame, bottom, "─");
     frame.render_widget(keys(form, several), foot);
     popup(frame, body, form);
 }
 
-fn questions(frame: &mut Frame, area: Rect, form: &mut Form) {
+fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     let shown = form.visible();
     let seen = shown.iter().filter(|&&i| form.fields[i].seen).count();
     let rows = shown.iter().map(|&i| {
@@ -139,7 +139,8 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form) {
     let room = usize::from(area.width.saturating_sub(buttons + 6));
     let help: String = help(form).chars().take(room).collect();
 
-    let mut block = panel(&format!("questions · {seen}/{} seen", shown.len()), PINK);
+    let title = if new { "new questions" } else { "questions" };
+    let mut block = panel(&format!("{title} · {seen}/{} seen", shown.len()), PINK);
     if !help.is_empty() {
         block = block.title_bottom(Span::styled(format!(" {help} "), fg(DIM)));
     }
@@ -489,6 +490,7 @@ default = []
             spec,
             given: toml::Table::new(),
             template: "python 1.2.0".into(),
+            new: false,
         }
     }
 
@@ -645,6 +647,7 @@ default = []
                 spec: &other,
                 given: toml::Table::new(),
                 template: "ci".into(),
+                new: true,
             },
         ];
         let forms = vec![
@@ -664,6 +667,10 @@ default = []
             .map(|x| terminal.backend().buffer()[(x, 2)].symbol())
             .collect();
         assert!(line.contains("python │ base ✓ │ ci"), "{line}");
+        let title: String = (0..80)
+            .map(|x| terminal.backend().buffer()[(x, 4)].symbol())
+            .collect();
+        assert!(title.contains(" QUESTIONS · 1/3 SEEN"), "{title}");
         let keys: String = (0..80)
             .map(|x| terminal.backend().buffer()[(x, 19)].symbol())
             .collect();
@@ -686,6 +693,14 @@ default = []
             screen.form().mode,
             Mode::Edit { error: Some(_), .. }
         ));
+        // An updated layer's tab: its questions are new.
+        terminal
+            .draw(|f| draw(f, &at, &pages, &mut screen))
+            .unwrap();
+        let title: String = (0..80)
+            .map(|x| terminal.backend().buffer()[(x, 4)].symbol())
+            .collect();
+        assert!(title.contains("NEW QUESTIONS · 1/1 SEEN"), "{title}");
         screen.key(key(KeyCode::Char('x')));
         screen.key(key(KeyCode::Enter));
         // A click on the first tab.

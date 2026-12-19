@@ -274,15 +274,23 @@ pub fn prepare_from(
     let pages: Vec<_> = layers
         .iter()
         .enumerate()
-        .filter(|&(index, layer)| terminal && first[index] && synced(layer))
+        .filter(|&(_, layer)| terminal && synced(layer))
         .map(|(index, layer)| {
             let (version, _, spec, _) = &sources[index];
-            let mut given = shared.clone();
+            // A layer generated before: only its new questions, those its lock has no answer
+            // for (the screen leaves out a layer with none).
+            let locked = old.layers.iter().find(|l| l.name == layer.name());
+            let mut given = match locked.filter(|_| !first[index]) {
+                Some(l) => l.answers.clone(),
+                None => toml::Table::new(),
+            };
+            given.extend(shared.clone());
             given.extend(layer.answers.clone());
             crate::ui::Page {
                 layer: index,
                 spec,
                 given,
+                new: !first[index],
                 template: match version {
                     Some(v) => format!("{} {v}", spec.template.name),
                     None => spec.template.name.clone(),
@@ -324,7 +332,11 @@ pub fn prepare_from(
             let locked = old.layers.iter().find(|l| l.name == layer.name());
             let (version, commit, spec, files) = &sources[index];
             let (first, synced) = (first[index], synced(layer));
-            let page = pages.iter().position(|p| p.layer == index);
+            // A tab with answers: a page the screen left out has nothing to change there.
+            let page = pages
+                .iter()
+                .position(|p| p.layer == index)
+                .filter(|_| !typed[index].is_empty());
             let answers = loop {
                 let mut given = layer.answers.clone();
                 given.extend(kept[index].clone());

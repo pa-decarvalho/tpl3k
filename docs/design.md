@@ -422,9 +422,14 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   Two new layers that ask a question of the same name ask it in each tab,
   each layer keeping its own answer: simple and predictable; `[shared]`
   already shares a value on purpose. Rejected: asking it once and writing
-  it in each layer, or in `[shared]` (#206).
-  The later prompts (a new question without a default, a refused answer)
-  stay inquire's until #200 covers them. `init` keeps its manifest in
+  it in each layer, or in `[shared]` (#206). An update shows the new
+  questions of a layer in the same screen (#208), a question with a default
+  too (in a terminal only): an update is when the user discovers what the
+  template gained. A question is new when the lock has no answer for it,
+  the manifest and `[shared]` neither, and its `when` holds; the layer's
+  other answers are given, not shown. A layer with none has no tab.
+  Without a terminal, or for a refused answer of a layer the screen did not
+  show, the prompts stay inquire's. `init` keeps its manifest in
   memory until the questions are answered (#204, #198): a cancel, even at a
   later prompt, writes nothing; another error writes the folder and the
   manifest, to fix and `tpl3k sync`. Its screen's first row is the
