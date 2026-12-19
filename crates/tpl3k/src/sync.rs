@@ -277,15 +277,25 @@ pub fn prepare_from(
         .filter(|&(_, layer)| terminal && synced(layer))
         .map(|(index, layer)| {
             let (version, _, spec, _) = &sources[index];
-            // A layer generated before: only its new questions, those its lock has no answer
-            // for (the screen leaves out a layer with none).
-            let locked = old.layers.iter().find(|l| l.name == layer.name());
-            let mut given = match locked.filter(|_| !first[index]) {
-                Some(l) => l.answers.clone(),
-                None => toml::Table::new(),
-            };
-            given.extend(shared.clone());
+            let mut given = shared.clone();
             given.extend(layer.answers.clone());
+            // A layer generated before: only its new questions, those its lock has no answer
+            // for (the screen leaves out a layer with none). The others are given what a sync
+            // gives them: the template's default, else the lock's answer.
+            let locked = old.layers.iter().find(|l| l.name == layer.name());
+            for (name, answer) in locked
+                .filter(|_| !first[index])
+                .map_or(&toml::Table::new(), |l| &l.answers)
+            {
+                if let Some(q) = spec.questions.get(name)
+                    && !given.contains_key(name)
+                {
+                    given.insert(
+                        name.clone(),
+                        q.default.clone().unwrap_or_else(|| answer.clone()),
+                    );
+                }
+            }
             crate::ui::Page {
                 layer: index,
                 spec,
@@ -332,15 +342,15 @@ pub fn prepare_from(
             let locked = old.layers.iter().find(|l| l.name == layer.name());
             let (version, commit, spec, files) = &sources[index];
             let (first, synced) = (first[index], synced(layer));
-            // A tab with answers: a page the screen left out has nothing to change there.
-            let page = pages
-                .iter()
-                .position(|p| p.layer == index)
-                .filter(|_| !typed[index].is_empty());
+            let shown = pages.iter().position(|p| p.layer == index);
+            // Reopened on a refusal: a new layer's tab with answers. An updated layer shows only
+            // its new questions, which may not be what the check refuses: its error ends the
+            // sync, as without a screen.
+            let page = shown.filter(|_| first && !typed[index].is_empty());
             let answers = loop {
                 let mut given = layer.answers.clone();
                 given.extend(kept[index].clone());
-                if page.is_some() {
+                if shown.is_some() {
                     given.extend(typed[index].clone());
                 }
                 let mut prompted = Vec::new();
@@ -356,7 +366,7 @@ pub fn prepare_from(
                     }
                     value
                 };
-                let ask_defaults = first && synced && page.is_none();
+                let ask_defaults = first && synced && shown.is_none();
                 let answers = resolve::resolve_answers(spec, &given, shared, ask_defaults, ask);
                 // Ctrl-C at a prompt: a question without default is then missing too.
                 if template::INTERRUPTED.load(Ordering::Relaxed) {
@@ -385,7 +395,7 @@ pub fn prepare_from(
                 }
             };
             let mut asked = kept[index].clone();
-            if page.is_some() {
+            if shown.is_some() {
                 let changed = typed[index]
                     .iter()
                     .filter(|(name, value)| spec.questions[*name].default.as_ref() != Some(*value));

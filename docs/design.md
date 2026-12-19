@@ -426,8 +426,13 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   questions of a layer in the same screen (#208), a question with a default
   too (in a terminal only): an update is when the user discovers what the
   template gained. A question is new when the lock has no answer for it,
-  the manifest and `[shared]` neither, and its `when` holds; the layer's
-  other answers are given, not shown. A layer with none has no tab.
+  the manifest and `[shared]` neither, and its `when` holds: also one a
+  `when` hid until now, which must be answered then. The layer's other
+  questions are given what a sync gives them (the template's default, else
+  the lock's answer), not shown. A layer with none has no tab. A
+  `[[checks]]` refusal of an updated layer ends the sync with its error (the
+  screen shows only the new questions, which may not be what it refuses);
+  a new layer's reopens the screen on its tab.
   Without a terminal, or for a refused answer of a layer the screen did not
   show, the prompts stay inquire's. `init` keeps its manifest in
   memory until the questions are answered (#204, #198): a cancel, even at a
