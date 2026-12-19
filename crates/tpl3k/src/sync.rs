@@ -15,6 +15,19 @@ use tpl3k_core::{Error, render, resolve};
 use crate::git::{Git, is_git};
 use crate::template;
 
+/// The user cancelled the questions: nothing was written.
+#[derive(Debug)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("cancelled")
+    }
+}
+
+impl std::error::Error for Cancelled {}
+impl miette::Diagnostic for Cancelled {}
+
 /// Everything a sync works from, and its plan: `sync` applies it, `diff` and `check` only
 /// read it.
 pub struct Prepared {
@@ -56,11 +69,50 @@ impl Prepared {
         let text = self.plan.lock.to_string();
         self.old_text.as_deref() != Some(text.as_str()) && !(self.old_text.is_none() && empty)
     }
+    /// The answers given at the prompts, by layer index.
+    pub fn asked(&self) -> impl Iterator<Item = (usize, &String, &toml::Value)> {
+        let layers = self.rendered.iter().enumerate();
+        layers.flat_map(|(i, (_, asked))| asked.iter().map(move |(n, v)| (i, n, v)))
+    }
 }
 
 /// The manifest and the lock, from the project's root.
 pub const MANIFEST: &str = ".tpl3k/project.toml";
 pub const LOCK: &str = ".tpl3k/project.lock";
+
+/// A folder's real path, also when it is not created yet (`init`): its first existing
+/// parent's, then the rest.
+pub fn real(dir: &Path) -> Option<PathBuf> {
+    let dir = std::path::absolute(dir).ok()?;
+    dir.ancestors().find_map(|parent| {
+        let rest = dir.strip_prefix(parent).ok()?;
+        let real = parent.canonicalize().ok()?;
+        // Windows' `\\?\C:\…`, which Git reads as a host: `C:\…`.
+        let text = real.to_string_lossy();
+        let real = match text.strip_prefix(r"\\?\") {
+            Some(drive) if !drive.starts_with("UNC") => PathBuf::from(drive),
+            _ => real,
+        };
+        Some(real.join(rest))
+    })
+}
+
+/// A local source, stored from the project's root, as a real path: the part that exists
+/// resolved by the system (links), the `..` of the rest taken away by hand, as the root may not
+/// exist yet (`init`).
+pub fn local_source(root: &Path, src: &str) -> PathBuf {
+    let joined = root.join(src);
+    let full = real(&joined).unwrap_or(joined);
+    let mut path = PathBuf::new();
+    for part in full.components() {
+        match part {
+            std::path::Component::ParentDir => drop(path.pop()),
+            std::path::Component::CurDir => {}
+            part => path.push(part),
+        }
+    }
+    path
+}
 
 /// The project's root: the folder above the manifest's `.tpl3k/`.
 pub fn root(manifest_path: &Path) -> PathBuf {
@@ -135,6 +187,33 @@ pub fn prepare(
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
     let manifest = ManifestFile::parse(&text)?;
+    prepare_from(
+        manifest_path,
+        manifest,
+        &mut None,
+        git,
+        no_input,
+        restore,
+        only,
+        run,
+    )
+}
+
+/// `prepare` from a manifest in memory. One not yet written (`init`) is a new project: its
+/// folder is the screen's first question, and `folder` the one chosen when it is another,
+/// also when `prepare` fails after.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_from(
+    manifest_path: &Path,
+    manifest: ManifestFile,
+    folder: &mut Option<PathBuf>,
+    git: Git,
+    no_input: bool,
+    restore: Option<&str>,
+    only: Option<&str>,
+    run: bool,
+) -> Result<Prepared> {
+    let new_project = !manifest_path.exists();
     let root = root(manifest_path);
     let (old_text, mut old) = read_lock(&root)?;
 
@@ -175,7 +254,11 @@ pub fn prepare(
             let read = repo.read(&commit)?;
             (version, Some(commit), read)
         } else {
-            (None, None, template::read(&root.join(&layer.src))?)
+            (
+                None,
+                None,
+                template::read(&local_source(&root, &layer.src))?,
+            )
         };
         // `sync --layer`: the other layers stay as locked, their commands wait.
         let synced = only.is_none_or(|n| n == layer.name());
@@ -199,6 +282,7 @@ pub fn prepare(
                 None => spec.template.name.clone(),
             },
             refused: None,
+            folder: new_project.then(|| folder.as_ref().unwrap_or(&root).display().to_string()),
         };
         // The screen's answers, kept when the template's checks refuse them.
         let mut typed = toml::Table::new();
@@ -207,8 +291,13 @@ pub fn prepare(
             if screen {
                 let Some(filled) = crate::ui::ask(&spec, &known, &typed, &at).into_diagnostic()?
                 else {
-                    bail!("interrupted");
+                    return Err(Cancelled.into());
                 };
+                if let Some(chosen) = filled.folder.map(PathBuf::from) {
+                    at.folder = Some(chosen.display().to_string());
+                    *folder = Some(chosen).filter(|f| *f != root);
+                }
+                let filled = filled.answers;
                 for (name, value) in &filled {
                     if spec.questions[name].default.as_ref() != Some(value) {
                         asked.push((name.clone(), value.clone()));
@@ -231,11 +320,13 @@ pub fn prepare(
                 }
                 value
             };
-            let answers =
-                resolve::resolve_answers(&spec, &given, shared, first && synced && !screen, ask)?;
+            let ask_defaults = first && synced && !screen;
+            let answers = resolve::resolve_answers(&spec, &given, shared, ask_defaults, ask);
+            // Ctrl-C at a prompt: a question without default is then missing too.
             if template::INTERRUPTED.load(Ordering::Relaxed) {
-                bail!("interrupted");
+                return Err(Cancelled.into());
             }
+            let answers = answers?;
             match render::check_answers(&spec, &answers, &exported) {
                 // What was typed is not lost with the command: asked again.
                 Err(Error::RefusedAnswers { reasons, .. }) if screen => {
@@ -856,4 +947,17 @@ fn set_executable(path: &Path, executable: bool) -> std::io::Result<()> {
 #[cfg(not(unix))]
 fn set_executable(_: &Path, _: bool) -> std::io::Result<()> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_source_from_a_folder_not_created_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let tpl = dir.path().join("tpl");
+        std::fs::create_dir(&tpl).unwrap();
+        let project = dir.path().join("new/app");
+        let src = super::local_source(&project, "../../tpl");
+        assert_eq!(Some(src), super::real(&tpl));
+    }
 }

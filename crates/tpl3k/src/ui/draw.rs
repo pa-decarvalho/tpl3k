@@ -70,7 +70,6 @@ pub fn draw(frame: &mut Frame, at: &Context, form: &mut Form) {
 
 fn questions(frame: &mut Frame, area: Rect, form: &mut Form) {
     let shown = form.visible();
-    let field = &form.fields[form.current()];
     let seen = shown.iter().filter(|&&i| form.fields[i].seen).count();
     let rows = shown.iter().map(|&i| {
         let f = &form.fields[i];
@@ -114,14 +113,7 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form) {
     form.hits.generate = Rect::new(generate_x, y, wide(GENERATE), 1);
     form.hits.cancel = Rect::new(cancel_x, y, wide(CANCEL), 1);
     let room = usize::from(area.width.saturating_sub(buttons + 6));
-    let help: String = field
-        .q
-        .help
-        .clone()
-        .unwrap_or_default()
-        .chars()
-        .take(room)
-        .collect();
+    let help: String = help(form).chars().take(room).collect();
 
     let mut block = panel(&format!("questions · {seen}/{} seen", shown.len()), PINK);
     if !help.is_empty() {
@@ -214,8 +206,7 @@ fn keys(form: &Form) -> Line<'static> {
 fn popup(frame: &mut Frame, body: Rect, form: &Form) {
     let field = &form.fields[form.current()];
     let cursor = || Span::styled(" ", Style::new().bg(TEAL));
-    let help = field.q.help.clone().unwrap_or_default();
-    let mut lines = vec![Line::styled(help, fg(SILVER)), Line::default()];
+    let mut lines = vec![Line::styled(help(form), fg(SILVER)), Line::default()];
     let kind = match &form.mode {
         Mode::Browse => return,
         Mode::Edit { text, error } => {
@@ -309,6 +300,18 @@ fn popup(frame: &mut Frame, body: Rect, form: &Form) {
             .block(panel(&format!("{} · {kind}", field.name), TEAL)),
         area,
     );
+}
+
+/// The selected row's help; for a folder that holds files, what becomes of them.
+fn help(form: &Form) -> String {
+    let i = form.current();
+    let field = &form.fields[i];
+    let path = plain(&field.value);
+    let full = || std::fs::read_dir(&path).is_ok_and(|mut files| files.next().is_some());
+    if form.is_folder(i) && full() {
+        return format!("{path} is not empty: its files are kept, or conflicts");
+    }
+    field.q.help.clone().unwrap_or_default()
 }
 
 /// A value in a cell: the label of a choice, the first line of a text, items with `·`.
@@ -459,6 +462,7 @@ default = []
             current: 1,
             template: "python 1.2.0".into(),
             refused: None,
+            folder: None,
         }
     }
 
@@ -466,7 +470,7 @@ default = []
     fn the_screen() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         let lines = screen(&mut form, &context());
         let text = lines.join("\n");
         assert!(
@@ -499,7 +503,7 @@ default = []
     fn a_popup() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         form.table.select(Some(2));
         form.mode = Mode::List {
             items: vec!["web".into(), "api, v2".into()],
@@ -520,7 +524,7 @@ default = []
                     help = \"a \\u001b]0;owned\\u0007\\u001b[2J b\"\ndefault = \"x\\u001b[31m\"\n";
         let spec = TemplateSpec::parse(spec).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         let lines = screen(&mut form, &context());
         assert!(!lines.concat().contains(char::is_control), "{lines:?}");
         let text = lines.join("\n");
@@ -531,7 +535,7 @@ default = []
     fn a_tiny_terminal() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         for (width, height) in [(80, 4), (10, 1), (1, 1)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             terminal.draw(|f| draw(f, &context(), &mut form)).unwrap();
@@ -551,7 +555,7 @@ default = []
         spec.push_str("]\ndefault = \"c1\"\n");
         let spec = TemplateSpec::parse(&spec).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         form.mode = Mode::Pick(25);
         let mut at = context();
         at.refused = Some("n: c1 is refused\nby a check".into());

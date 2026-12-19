@@ -415,7 +415,14 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   terminals); Ctrl-S generates, Esc cancels. The tabs show the manifest's
   layers, the one asked selected (switching layers is #200's next point).
   The later prompts (a new question without a default, a refused answer)
-  stay inquire's until #200 covers them. `init` and `add`
+  stay inquire's until #200 covers them. `init` keeps its manifest in
+  memory until the questions are answered (#204, #198): a cancel, even at a
+  later prompt, writes nothing; another error writes the folder and the
+  manifest, to fix and `tpl3k sync`. Its screen's first row is the
+  project's folder: changed, the sync is planned again for it with the
+  answers given (a relative local source is stored from that folder). A
+  folder that already holds a manifest is refused. A local source is given
+  whole to Git, so the folder need not exist before Generate. `init` and `add`
   also take `--no-sync` (#121): only the manifest is written, the questions as
   comments under `[layers.answers]`, so that a default stays the template's
   and is not frozen in the project. A question without a default is a comment

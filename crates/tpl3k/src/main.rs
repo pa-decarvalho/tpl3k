@@ -190,11 +190,7 @@ fn run(cli: Cli) -> Result<u8> {
         trust: cli.trust,
     };
     let conflicts = |written: bool| if written { 2 } else { 0 };
-    let manifest = &if cli.project == Path::new(".") {
-        PathBuf::from(sync::MANIFEST)
-    } else {
-        cli.project.join(sync::MANIFEST)
-    };
+    let manifest = &manifest_path(&cli.project);
     match cli.command {
         Command::Init {
             src,
@@ -208,7 +204,9 @@ fn run(cli: Cli) -> Result<u8> {
             }
             let answers = answers.answers()?;
             let src = src.map(|s| expand_source(&s)).transpose()?;
-            // The folder exists before the source is stored relative to it.
+            if let (Some(src), false) = (&src, no_sync) {
+                return init_sync(&cli.project, src, &answers, git);
+            }
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
             let mut new = ManifestFile::new(src.as_deref());
@@ -223,20 +221,7 @@ fn run(cli: Cli) -> Result<u8> {
             }
             init(manifest, &new)?;
             print!("{next}");
-            if no_sync || src.is_none() {
-                return Ok(0);
-            }
-            let written = sync::sync(manifest, false, false, git, None, None).map_err(|e| {
-                let path = manifest.display();
-                e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
-            })?;
-            // The project is generated: a manifest left without `version` is only a warning.
-            let pinned = read_manifest(manifest)
-                .and_then(|m| pin_major(manifest, m.manifest().layers[0].name()));
-            if let Err(e) = pinned {
-                eprintln!("warning: {e:?}");
-            }
-            Ok(conflicts(written))
+            Ok(0)
         }
         Command::Render { src, dest } => render(&src, &dest).map(|()| 0),
         Command::Completions { shell } => {
@@ -451,7 +436,7 @@ fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Res
         }
         repo.read(&commit)?.0
     } else {
-        template::read(&root.join(&layer.src))?.0
+        template::read(&sync::local_source(root, &layer.src))?.0
     };
     manifest
         .add_questions(&spec)
@@ -461,6 +446,89 @@ fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Res
         true => "Then run `tpl3k sync`\n",
         false => "Answer the template's questions there, then run `tpl3k sync`\n",
     })
+}
+
+fn manifest_path(project: &Path) -> PathBuf {
+    if project == Path::new(".") {
+        PathBuf::from(sync::MANIFEST)
+    } else {
+        project.join(sync::MANIFEST)
+    }
+}
+
+/// `init` from a template, then the first sync. The manifest stays in memory until the
+/// questions are answered: a cancel leaves nothing, and the screen may choose another folder.
+/// Any other error writes the project's folder and manifest, to fix and `tpl3k sync`.
+fn init_sync(project: &Path, src: &str, answers: &toml::Table, git: git::Git) -> Result<u8> {
+    let new = |project: &Path| {
+        let mut manifest = ManifestFile::new(Some(&relative_to_root(project, src.to_owned())));
+        set_answers(&mut manifest, answers);
+        manifest
+    };
+    let create = |project: &Path, manifest: &ManifestFile| {
+        std::fs::create_dir_all(project).into_diagnostic()?;
+        init(&manifest_path(project), manifest)
+    };
+    let was_created = |path: &Path| {
+        let path = path.display().to_string();
+        move |e: miette::Report| {
+            e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
+        }
+    };
+    let mut manifest = manifest_path(project);
+    if manifest.exists() {
+        return Err(miette!(
+            "{} exists: this is already a tpl3k project",
+            manifest.display()
+        ));
+    }
+    let mut folder = None;
+    let prepared = sync::prepare_from(
+        &manifest,
+        new(project),
+        &mut folder,
+        git,
+        false,
+        None,
+        None,
+        true,
+    );
+    let prepared = match prepared {
+        Ok(prepared) => prepared,
+        Err(e) if e.downcast_ref::<sync::Cancelled>().is_some() => {
+            return Err(miette!("cancelled: nothing was created"));
+        }
+        // In the folder chosen on the screen, if any.
+        Err(e) => {
+            let project = folder.as_deref().unwrap_or(project);
+            create(project, &new(project))?;
+            return Err(was_created(&manifest_path(project))(e));
+        }
+    };
+    let written = match folder {
+        None => {
+            create(project, &new(project))?;
+            sync::apply_prepared(&manifest, prepared, false)
+        }
+        // Another folder: its own plan, with the answers of the screen.
+        Some(folder) => {
+            manifest = manifest_path(&folder);
+            let mut chosen = new(&folder);
+            for (layer, name, value) in prepared.asked() {
+                chosen.set_answer(layer, name, value);
+            }
+            create(&folder, &chosen)?;
+            sync::sync(&manifest, false, true, git, None, None)
+        }
+    }
+    .map_err(was_created(&manifest))?;
+    // The project is generated: a manifest left without `version` is only a warning.
+    let pinned =
+        read_manifest(&manifest).and_then(|m| pin_major(&manifest, m.manifest().layers[0].name()));
+    if let Err(e) = pinned {
+        eprintln!("warning: {e:?}");
+    }
+    Ok(if written { 2 } else { 0 })
 }
 
 fn init(path: &Path, manifest: &ManifestFile) -> Result<()> {
@@ -509,7 +577,7 @@ fn relative_to_root(root: &Path, src: String) -> String {
     let (Some(dir), true) = (dir, local) else {
         return src;
     };
-    let (Ok(target), Ok(base)) = (Path::new(&src).canonicalize(), dir.canonicalize()) else {
+    let (Some(target), Some(base)) = (sync::real(Path::new(&src)), sync::real(dir)) else {
         return src; // sync reports the missing folder
     };
     let common = target

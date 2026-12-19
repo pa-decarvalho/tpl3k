@@ -48,6 +48,11 @@ default filled in. Change what you want, then Generate:
 | Ctrl-S | generate |
 | Esc, Ctrl-C | cancel |
 
+With `init`, the first row is the project's folder, `--project` (`.` by
+default): change it there if you like. Nothing is written before Generate:
+a cancel leaves no folder and no manifest. A folder that is not empty is
+said; its files are kept, or become conflicts, as at any sync.
+
 A question shown or hidden by another's answer (`when`) follows it as you
 type, and `validate` is checked before the popup closes. Only an answer that differs from the default goes to the manifest: keep a
 default and the project follows the template's, when a new release changes

@@ -9,7 +9,7 @@ use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
 };
 use ratatui::crossterm::execute;
-use tpl3k_core::model::TemplateSpec;
+use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
 
 use state::{Form, Outcome};
 
@@ -21,6 +21,15 @@ pub struct Context<'a> {
     pub template: String,
     /// Why the answers of the screen before were refused (the template's `[[checks]]`).
     pub refused: Option<String>,
+    /// A new project's folder (`init`): the first row, before the template's questions.
+    pub folder: Option<String>,
+}
+
+/// What the user generates with.
+pub struct Filled {
+    pub answers: toml::Table,
+    /// The folder of the first row, when there is one.
+    pub folder: Option<String>,
 }
 
 /// The answers of the questions not in `given`, or `None` when the user cancels. `typed`: the
@@ -30,10 +39,15 @@ pub fn ask(
     given: &toml::Table,
     typed: &toml::Table,
     at: &Context,
-) -> io::Result<Option<toml::Table>> {
-    let mut form = Form::new(spec, given, typed);
+) -> io::Result<Option<Filled>> {
+    let folder = at.folder.as_ref().map(|f| folder_question(f));
+    let mut form = Form::new(spec, given, typed, folder.as_ref());
     if form.visible().is_empty() {
-        return Ok(Some(toml::Table::new()));
+        let answers = toml::Table::new();
+        return Ok(Some(Filled {
+            answers,
+            folder: None,
+        }));
     }
     let mut terminal = ratatui::try_init()?;
     // Without the mouse, the keys still work.
@@ -52,5 +66,24 @@ pub fn ask(
     })();
     let _ = execute!(io::stdout(), DisableMouseCapture);
     ratatui::restore();
-    Ok((outcome? == Outcome::Generate).then(|| form.answers()))
+    let filled = || Filled {
+        answers: form.answers(),
+        folder: form.folder(),
+    };
+    Ok((outcome? == Outcome::Generate).then(filled))
+}
+
+/// The folder's row: a text, `--project` by default.
+pub(crate) fn folder_question(folder: &str) -> Question {
+    Question {
+        kind: QuestionType::String,
+        help: Some("The project's folder, created by Generate".into()),
+        default: Some(folder.into()),
+        choices: Vec::new(),
+        labels: Vec::new(),
+        validate: None,
+        placeholder: None,
+        multiline: false,
+        when: None,
+    }
 }

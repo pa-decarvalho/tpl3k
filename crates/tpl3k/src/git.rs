@@ -4,7 +4,6 @@
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -49,17 +48,15 @@ impl Git {
         let url = src.strip_prefix("git+").unwrap_or(src).to_owned();
         let root = std::path::absolute(root).into_diagnostic()?;
         // A URL is the same repository from every project; a path is the folder it names, so a
-        // relative one from another project is another repository.
+        // relative one from another project is another repository. The path is given whole to
+        // Git: the project's folder may not exist yet (`init`).
         let remote = url.contains(':') && !Path::new(&url).is_absolute();
-        let key = if remote {
-            url.clone()
+        let url = if remote {
+            url
         } else {
-            let path = root.join(&url);
-            fs::canonicalize(&path)
-                .unwrap_or(path)
-                .display()
-                .to_string()
+            crate::sync::local_source(&root, &url).display().to_string()
         };
+        let key = url.clone();
         let id = &plan::hash(key.as_bytes())["sha256:".len()..][..16];
         // Never in the project: a repository a project brings would run its hooks and config.
         let cache = crate::trust::user_dir("XDG_CACHE_HOME", ".cache").ok_or_else(|| {
@@ -303,9 +300,13 @@ impl Repo {
         if self.git.verbose {
             eprintln!("git {command}");
         }
-        let mut child = Command::new("git")
+        let mut git = Command::new("git");
+        // From the project, when it exists: a path is whole (`repo`).
+        if self.root.is_dir() {
+            git.current_dir(&self.root);
+        }
+        let mut child = git
             .args(args)
-            .current_dir(&self.root)
             .stdin(if input.is_some() {
                 Stdio::piped()
             } else {

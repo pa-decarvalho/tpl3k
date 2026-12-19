@@ -56,6 +56,8 @@ pub struct Hits {
 
 pub struct Form<'a> {
     pub fields: Vec<Field<'a>>,
+    /// The first field is the project's folder, not a question of the template.
+    folder: bool,
     spec: &'a TemplateSpec,
     given: &'a toml::Table,
     pub table: TableState,
@@ -66,25 +68,40 @@ pub struct Form<'a> {
 
 impl<'a> Form<'a> {
     /// The questions not given yet, each filled in with its answer of a screen before (`typed`)
-    /// or its default. A `table` is never asked.
-    pub fn new(spec: &'a TemplateSpec, given: &'a toml::Table, typed: &toml::Table) -> Self {
-        let fields = spec
-            .questions
-            .iter()
-            .filter(|(name, q)| !given.contains_key(*name) && q.kind != QuestionType::Table)
-            .map(|(name, q)| Field {
-                name,
-                q,
-                value: typed
-                    .get(name.as_str())
-                    .or(q.default.as_ref())
-                    .cloned()
-                    .unwrap_or_else(|| empty(q)),
-                seen: typed.contains_key(name.as_str()),
-            })
+    /// or its default. A `table` is never asked. `folder`: a new project's folder, first.
+    pub fn new(
+        spec: &'a TemplateSpec,
+        given: &'a toml::Table,
+        typed: &toml::Table,
+        folder: Option<&'a Question>,
+    ) -> Self {
+        let folder_field = folder.map(|q| Field {
+            name: "folder",
+            q,
+            value: q.default.clone().unwrap_or_else(|| empty(q)),
+            seen: false,
+        });
+        let fields = folder_field
+            .into_iter()
+            .chain(
+                spec.questions
+                    .iter()
+                    .filter(|(name, q)| !given.contains_key(*name) && q.kind != QuestionType::Table)
+                    .map(|(name, q)| Field {
+                        name,
+                        q,
+                        value: typed
+                            .get(name.as_str())
+                            .or(q.default.as_ref())
+                            .cloned()
+                            .unwrap_or_else(|| empty(q)),
+                        seen: typed.contains_key(name.as_str()),
+                    }),
+            )
             .collect();
         let mut form = Self {
             fields,
+            folder: folder.is_some(),
             spec,
             given,
             table: TableState::default().with_selected(Some(0)),
@@ -100,9 +117,11 @@ impl<'a> Form<'a> {
     /// (`resolve::resolve_answers`): a hidden question's default, a given answer in its turn.
     pub fn visible(&self) -> Vec<usize> {
         let mut answers = toml::Table::new();
-        let mut shown = Vec::new();
+        let first = usize::from(self.folder);
+        let mut shown: Vec<usize> = (0..first).collect();
         for (name, q) in &self.spec.questions {
-            let field = self.fields.iter().position(|f| f.name == name);
+            let field = self.fields[first..].iter().position(|f| f.name == name);
+            let field = field.map(|i| i + first);
             // A `when` that fails is the sync's error to tell: shown here.
             let on = q.when.as_ref().is_none_or(|when| {
                 let at = format!("questions.{name}");
@@ -128,14 +147,14 @@ impl<'a> Form<'a> {
     fn generate(&mut self) -> Outcome {
         for (row, i) in self.visible().into_iter().enumerate() {
             let f = &self.fields[i];
-            if let Err(why) = tpl3k_core::resolve::check(f.name, f.q, &f.value) {
+            if let Err(why) = check(f, self.is_folder(i), &f.value) {
                 self.table.select(Some(row));
                 self.focus = Focus::Table;
                 if matches!(f.q.kind, QuestionType::String | QuestionType::Int) {
                     let text = plain(&f.value);
                     self.mode = Mode::Edit {
                         text,
-                        error: Some(why.to_string()),
+                        error: Some(why),
                     };
                 }
                 return Outcome::Open;
@@ -148,8 +167,18 @@ impl<'a> Form<'a> {
     pub fn answers(&self) -> toml::Table {
         self.visible()
             .into_iter()
+            .filter(|&i| !self.is_folder(i))
             .map(|i| (self.fields[i].name.to_owned(), self.fields[i].value.clone()))
             .collect()
+    }
+
+    pub fn is_folder(&self, field: usize) -> bool {
+        self.folder && field == 0
+    }
+
+    /// The folder of the first row, when there is one.
+    pub fn folder(&self) -> Option<String> {
+        self.folder.then(|| plain(&self.fields[0].value))
     }
 
     /// The field of the selected row.
@@ -300,6 +329,7 @@ impl<'a> Form<'a> {
     /// A key in the open popup.
     fn popup(&mut self, code: KeyCode) {
         let i = self.current();
+        let folder = self.is_folder(i);
         let f = &mut self.fields[i];
         match &mut self.mode {
             Mode::Browse => {}
@@ -307,7 +337,7 @@ impl<'a> Form<'a> {
                 KeyCode::Esc if !f.q.multiline => self.mode = Mode::Browse,
                 KeyCode::Enter if f.q.multiline => text.push('\n'),
                 // Esc ends a text of several lines; Enter, of one.
-                KeyCode::Enter | KeyCode::Esc => match parse(f.name, f.q, text) {
+                KeyCode::Enter | KeyCode::Esc => match parse(f, folder, text) {
                     Ok(value) => {
                         f.value = value;
                         self.mode = Mode::Browse;
@@ -419,16 +449,40 @@ pub fn plain(v: &toml::Value) -> String {
 }
 
 /// A typed text as an answer, checked as a sync checks it (`validate`).
-fn parse(name: &str, q: &Question, text: &str) -> Result<toml::Value, String> {
-    let value = if q.kind == QuestionType::Int {
+fn parse(f: &Field, folder: bool, text: &str) -> Result<toml::Value, String> {
+    let value = if f.q.kind == QuestionType::Int {
         let n = text.trim().parse::<i64>();
         n.map_err(|_| format!("{:?} is not a whole number", text.trim()))?
             .into()
     } else {
         text.into()
     };
-    tpl3k_core::resolve::check(name, q, &value).map_err(|e| e.to_string())?;
+    check(f, folder, &value)?;
     Ok(value)
+}
+
+/// What a sync would refuse: a question's checks (`validate`), or a folder that already holds a
+/// project.
+fn check(f: &Field, folder: bool, value: &toml::Value) -> Result<(), String> {
+    if !folder {
+        return tpl3k_core::resolve::check(f.name, f.q, value).map_err(|e| e.to_string());
+    }
+    let path = plain(value);
+    let dir = std::path::Path::new(&path);
+    if path.trim().is_empty() {
+        return Err("a folder is needed: `.` for this one".into());
+    }
+    // The shell expands `~` in `--project`; here it would be a folder named `~`.
+    if path.starts_with('~') {
+        return Err("`~` is not expanded here: write the whole path".into());
+    }
+    if dir.exists() && !dir.is_dir() {
+        return Err(format!("{path} is a file"));
+    }
+    if dir.join(crate::sync::MANIFEST).exists() {
+        return Err(format!("{path} already holds a tpl3k project"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -507,7 +561,7 @@ default = {}
     fn defaults_filled_in_given_and_tables_left_out() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::toml! { size = 3 };
-        let form = Form::new(&spec, &given, &toml::Table::new());
+        let form = Form::new(&spec, &given, &toml::Table::new(), None);
         let names: Vec<&str> = form.fields.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
@@ -524,7 +578,7 @@ default = {}
     fn a_toggle_shows_the_question_it_enables() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         row(&mut form, "docs");
         press(&mut form, &[KeyCode::Char(' ')]);
         assert_eq!(form.answers().get("docs_title"), Some(&"Docs".into()));
@@ -537,7 +591,7 @@ default = {}
     fn a_text_is_checked_in_its_popup() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         let mut keys = vec![
             KeyCode::Enter,
             KeyCode::Backspace,
@@ -571,7 +625,7 @@ default = {}
     fn an_int_refuses_a_word() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         row(&mut form, "size");
         press(
             &mut form,
@@ -596,7 +650,7 @@ default = {}
     fn choices_and_reset() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         row(&mut form, "python");
         press(&mut form, &[KeyCode::Left]);
         assert_eq!(form.answers().get("python"), Some(&"3.14".into()));
@@ -613,7 +667,7 @@ default = {}
     fn several_choices_stay_in_their_order() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         row(&mut form, "rules");
         let keys = [
             KeyCode::Enter,
@@ -639,7 +693,7 @@ default = {}
     fn a_list_typed_item_by_item() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         row(&mut form, "keywords");
         press(&mut form, &[KeyCode::Enter, KeyCode::Char('a')]);
         for item in ["web", "shop", "api, v2"] {
@@ -661,7 +715,7 @@ default = {}
     fn tab_and_the_buttons() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         assert_eq!(press(&mut form, &[KeyCode::Tab]), Outcome::Open);
         assert_eq!(form.focus, Focus::Generate);
         assert_eq!(
@@ -684,7 +738,7 @@ default = {}
     fn clicks_on_a_row_and_a_button() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         form.hits = Hits {
             rows: Rect::new(2, 5, 60, 10),
             cancel: Rect::new(40, 20, 10, 1),
@@ -712,7 +766,7 @@ default = {}
                     [questions.slug]\ntype = \"string\"\nvalidate = \"^[a-z]+$\"\n";
         let spec = TemplateSpec::parse(spec).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         assert_eq!(
             press(&mut form, &[KeyCode::Tab, KeyCode::Enter]),
             Outcome::Open
@@ -735,7 +789,7 @@ default = {}
                     [questions.b]\ntype = \"string\"\nwhen = \"{{ a == 'x' }}\"\n";
         let spec = TemplateSpec::parse(spec).unwrap();
         let given = toml::Table::new();
-        let form = Form::new(&spec, &given, &toml::Table::new());
+        let form = Form::new(&spec, &given, &toml::Table::new(), None);
         let names: Vec<&str> = form
             .visible()
             .iter()
@@ -749,7 +803,7 @@ default = {}
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
         let typed: toml::Table = "name = \"shop\"".parse().unwrap();
-        let mut form = Form::new(&spec, &given, &typed);
+        let mut form = Form::new(&spec, &given, &typed, None);
         assert_eq!(form.answers().get("name"), Some(&"shop".into()));
         press(&mut form, &[KeyCode::Enter]);
         form.key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
@@ -760,5 +814,41 @@ default = {}
                 error: None
             }
         );
+    }
+
+    #[test]
+    fn the_folder_comes_first_and_is_no_answer() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("old/.tpl3k")).unwrap();
+        std::fs::write(dir.path().join("old/.tpl3k/project.toml"), "").unwrap();
+        let folder = crate::ui::folder_question("app");
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), Some(&folder));
+        assert_eq!(form.fields[form.current()].name, "folder");
+        assert!(!form.answers().contains_key("folder"));
+        // A folder that holds a project is refused, in its popup.
+        let old = dir.path().join("old").display().to_string();
+        press(
+            &mut form,
+            &[
+                KeyCode::Enter,
+                KeyCode::Backspace,
+                KeyCode::Backspace,
+                KeyCode::Backspace,
+            ],
+        );
+        press(&mut form, &typed(&old));
+        press(&mut form, &[KeyCode::Enter]);
+        assert!(
+            matches!(&form.mode, Mode::Edit { error: Some(why), .. } if why.contains("already holds"))
+        );
+        press(&mut form, &[KeyCode::Esc]);
+        assert_eq!(form.folder().as_deref(), Some("app"));
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('2'), KeyCode::Enter],
+        );
+        assert_eq!(form.folder().as_deref(), Some("app2"));
     }
 }

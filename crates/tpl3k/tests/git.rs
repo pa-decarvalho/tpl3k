@@ -614,7 +614,11 @@ fn a_source_is_never_an_option_of_git() {
     };
     manifest(&project, &src, "1");
     let err = sync();
-    assert!(err.contains("strange pathname"), "{err}");
+    // A local path is given whole to Git, from the project's root: never an option.
+    assert!(
+        err.contains("does not appear to be a git repository"),
+        "{err}"
+    );
     assert!(!pwned.exists(), "{err}");
     for src in [
         format!("ext::sh -c touch% {}", pwned.display()),
