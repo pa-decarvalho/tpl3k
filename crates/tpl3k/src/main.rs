@@ -577,7 +577,7 @@ fn relative_to_root(root: &Path, src: String) -> String {
     let (Some(dir), true) = (dir, local) else {
         return src;
     };
-    let (Ok(target), Some(base)) = (Path::new(&src).canonicalize(), sync::real(dir)) else {
+    let (Some(target), Some(base)) = (sync::real(Path::new(&src)), sync::real(dir)) else {
         return src; // sync reports the missing folder
     };
     let common = target
