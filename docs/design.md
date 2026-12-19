@@ -412,8 +412,17 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   type a text (`validate` checked before it closes), pick one or several
   choices, and type a list item by item; Cancel and Generate buttons, by Tab
   or a click (the mouse is captured: selecting text needs Shift in most
-  terminals); Ctrl-S generates, Esc cancels. The tabs show the manifest's
-  layers, the one asked selected (switching layers is #200's next point).
+  terminals); Ctrl-S generates, Esc cancels. Every layer generated for the
+  first time is in the same screen, one tab each (#206): `sync::prepare`
+  reads every template first, then renders the layers in order; `[`, `]` or
+  a click switch tabs, the layers already generated are dimmed. Generate
+  checks every tab first; a `[[checks]]` refusal (which may use an earlier
+  layer's exports) reopens the screen on that layer's tab, every answer
+  typed kept, and an inquire prompt of another layer is not asked again.
+  Two new layers that ask a question of the same name ask it in each tab,
+  each layer keeping its own answer: simple and predictable; `[shared]`
+  already shares a value on purpose. Rejected: asking it once and writing
+  it in each layer, or in `[shared]` (#206).
   The later prompts (a new question without a default, a refused answer)
   stay inquire's until #200 covers them. `init` keeps its manifest in
   memory until the questions are answered (#204, #198): a cancel, even at a

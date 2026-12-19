@@ -9,8 +9,8 @@ use ratatui::widgets::{
 };
 use tpl3k_core::model::{Question, QuestionType};
 
-use super::Context;
-use super::state::{Field, Focus, Form, Mode, plain};
+use super::state::{Field, Focus, Form, Mode, Screen, plain};
+use super::{Context, Page};
 
 const BG: Color = Color::Rgb(0x14, 0x14, 0x1c);
 const POPUP: Color = Color::Rgb(0x12, 0x0a, 0x2c);
@@ -28,7 +28,7 @@ const VIOLET: Color = Color::Rgb(0x2b, 0x10, 0x55);
 const CANCEL: &str = " [ Cancel ] ";
 const GENERATE: &str = " Generate ▶ ";
 
-pub fn draw(frame: &mut Frame, at: &Context, form: &mut Form) {
+pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen) {
     frame.render_widget(Block::new().style(Style::new().bg(BG)), frame.area());
     let [head, top, tabs, refused, body, bottom, foot] = Layout::vertical([
         Constraint::Length(1),
@@ -41,22 +41,46 @@ pub fn draw(frame: &mut Frame, at: &Context, form: &mut Form) {
     ])
     .areas(frame.area());
 
+    let page = &pages[screen.forms[screen.tab].0];
     frame.render_widget(title(), head);
-    let template = Span::styled(format!("{} ", at.template), fg(AQUA));
+    let template = Span::styled(format!("{} ", page.template), fg(AQUA));
     frame.render_widget(Paragraph::new(template).right_aligned(), head);
     neon(frame, top, "━");
-    let names = at.layers.iter().enumerate().map(|(i, name)| {
-        let done = if i < at.current { " ✓" } else { "" };
-        format!(" {name}{done} ")
-    });
+    // The layers asked in silver, a click away; the others, already generated, dimmed.
+    let asked = |layer: usize| {
+        screen
+            .forms
+            .iter()
+            .position(|(p, _)| pages[*p].layer == layer)
+    };
+    let names = at
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(layer, name)| match asked(layer) {
+            Some(_) => Line::styled(format!(" {name} "), fg(SILVER)),
+            None => Line::styled(format!(" {name} ✓ "), fg(DIM)),
+        });
+    let tabs = tabs.inner(Margin::new(1, 0));
     frame.render_widget(
-        Tabs::new(names)
-            .select(at.current)
-            .style(fg(SILVER))
+        Tabs::new(names.clone())
+            .select(page.layer)
+            .padding("", "")
             .highlight_style(Style::new().fg(BG).bg(PINK).add_modifier(Modifier::BOLD))
             .divider(Span::styled("│", fg(DIM))),
-        tabs.inner(Margin::new(1, 0)),
+        tabs,
     );
+    screen.tabs = vec![Rect::default(); screen.forms.len()];
+    let mut x = tabs.x;
+    for (layer, name) in names.enumerate() {
+        let width = u16::try_from(name.width()).unwrap_or(u16::MAX);
+        if let Some(tab) = asked(layer) {
+            screen.tabs[tab] = Rect::new(x, tabs.y, width, 1).intersection(tabs);
+        }
+        x = x.saturating_add(width + 1);
+    }
+    let several = screen.forms.len() > 1;
+    let form = screen.form();
     if let Some(why) = &at.refused {
         let why = why.lines().collect::<Vec<_>>().join(" · ");
         let line = Span::styled(format!(" ✗ {why}"), fg(RED).add_modifier(Modifier::BOLD));
@@ -64,7 +88,7 @@ pub fn draw(frame: &mut Frame, at: &Context, form: &mut Form) {
     }
     questions(frame, body.inner(Margin::new(1, 0)), form);
     neon(frame, bottom, "─");
-    frame.render_widget(keys(form), foot);
+    frame.render_widget(keys(form, several), foot);
     popup(frame, body, form);
 }
 
@@ -153,10 +177,20 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form) {
     );
 }
 
-fn keys(form: &Form) -> Line<'static> {
+/// The keys of the mode; `tabs`: several layers, `[` and `]` between them (in the room of `r`,
+/// for 80 columns).
+fn keys(form: &Form, tabs: bool) -> Line<'static> {
     let field = &form.fields[form.current()];
     let multi = field.q.kind == QuestionType::Multichoice;
     let pairs: &[(&str, &str)] = match (&form.mode, form.focus) {
+        (Mode::Browse, Focus::Table) if tabs => &[
+            ("↑↓", "move"),
+            ("Enter", "edit"),
+            ("[]", "layer"),
+            ("Tab", "buttons"),
+            ("Ctrl-S", "generate"),
+            ("Esc", "cancel"),
+        ],
         (Mode::Browse, Focus::Table) => &[
             ("↑↓", "move"),
             ("Enter", "edit"),
@@ -423,6 +457,7 @@ fn neon(frame: &mut Frame, area: Rect, symbol: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::state::Outcome;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use tpl3k_core::model::TemplateSpec;
@@ -447,20 +482,33 @@ help = "Keywords of the package"
 default = []
 "#;
 
-    fn screen(form: &mut Form, at: &Context) -> Vec<String> {
+    /// The page of layer `python`, after `base`.
+    fn page(spec: &TemplateSpec) -> Page<'_> {
+        Page {
+            layer: 1,
+            spec,
+            given: toml::Table::new(),
+            template: "python 1.2.0".into(),
+        }
+    }
+
+    /// The screen of one form, drawn.
+    fn screen<'a>(form: Form<'a>, spec: &TemplateSpec, at: &Context) -> (Vec<String>, Screen<'a>) {
+        let mut screen = Screen::new(vec![form], 0);
         let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
-        terminal.draw(|f| draw(f, at, form)).unwrap();
+        let pages = [page(spec)];
+        terminal.draw(|f| draw(f, at, &pages, &mut screen)).unwrap();
         let buffer = terminal.backend().buffer();
-        (0..20)
+        let lines = (0..20)
             .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
-            .collect()
+            .collect();
+        (lines, screen)
     }
 
     fn context() -> Context<'static> {
         Context {
             layers: vec!["base", "python"],
-            current: 1,
-            template: "python 1.2.0".into(),
+            current: 0,
             refused: None,
             folder: None,
         }
@@ -470,15 +518,16 @@ default = []
     fn the_screen() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
-        let lines = screen(&mut form, &context());
+        let form = Form::new(&spec, &given, &toml::Table::new(), None);
+        let (lines, mut screen) = screen(form, &spec, &context());
+        let form = screen.form();
         let text = lines.join("\n");
         assert!(
             lines[0].starts_with(" T E M P L A T O R   3 0 0 0"),
             "{text}"
         );
         assert!(lines[0].trim_end().ends_with("python 1.2.0"), "{text}");
-        assert!(lines[2].contains("base ✓  │  python"), "{text}");
+        assert!(lines[2].contains("base ✓ │ python"), "{text}");
         assert!(text.contains("QUESTIONS · 1/3 SEEN"), "{text}");
         assert!(text.contains("name      app"), "{text}");
         assert!(text.contains("author    Jane Doe"), "{text}");
@@ -510,7 +559,7 @@ default = []
             at: 2,
             typing: Some("sh".into()),
         };
-        let text = screen(&mut form, &context()).join("\n");
+        let text = screen(form, &spec, &context()).0.join("\n");
         assert!(text.contains("KEYWORDS · LIST"), "{text}");
         assert!(text.contains(" 1  web"), "{text}");
         assert!(text.contains(" 2  api, v2"), "{text}");
@@ -524,8 +573,8 @@ default = []
                     help = \"a \\u001b]0;owned\\u0007\\u001b[2J b\"\ndefault = \"x\\u001b[31m\"\n";
         let spec = TemplateSpec::parse(spec).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
-        let lines = screen(&mut form, &context());
+        let form = Form::new(&spec, &given, &toml::Table::new(), None);
+        let (lines, _) = screen(form, &spec, &context());
         assert!(!lines.concat().contains(char::is_control), "{lines:?}");
         let text = lines.join("\n");
         assert!(text.contains("a ]0;owned[2J b"), "{text}");
@@ -535,10 +584,14 @@ default = []
     fn a_tiny_terminal() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
+        let form = Form::new(&spec, &given, &toml::Table::new(), None);
+        let mut screen = Screen::new(vec![form], 0);
+        let pages = [page(&spec)];
         for (width, height) in [(80, 4), (10, 1), (1, 1)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            terminal.draw(|f| draw(f, &context(), &mut form)).unwrap();
+            terminal
+                .draw(|f| draw(f, &context(), &pages, &mut screen))
+                .unwrap();
         }
     }
 
@@ -559,8 +612,92 @@ default = []
         form.mode = Mode::Pick(25);
         let mut at = context();
         at.refused = Some("n: c1 is refused\nby a check".into());
-        let text = screen(&mut form, &at).join("\n");
+        let text = screen(form, &spec, &at).0.join("\n");
         assert!(text.contains("✗ n: c1 is refused · by a check"), "{text}");
         assert!(text.contains("○ c26"), "{text}");
+    }
+
+    #[test]
+    fn tabs_switch_layers_and_generate_checks_them_all() {
+        use ratatui::crossterm::event::{
+            KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers, MouseButton, MouseEvent,
+            MouseEventKind,
+        };
+        let key = |code| KeyEvent {
+            code,
+            modifiers: KeyModifiers::NONE,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        };
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        // A second layer whose text must not be empty: Generate refuses it.
+        let other = "[template]\nname = \"ci\"\n[questions.token]\ntype = \"string\"\n\
+                     validate = \".\"\n";
+        let other = TemplateSpec::parse(other).unwrap();
+        let given = toml::Table::new();
+        let pages = [
+            Page {
+                layer: 0,
+                ..page(&spec)
+            },
+            Page {
+                layer: 2,
+                spec: &other,
+                given: toml::Table::new(),
+                template: "ci".into(),
+            },
+        ];
+        let forms = vec![
+            Form::new(&spec, &given, &toml::Table::new(), None),
+            Form::new(&other, &given, &toml::Table::new(), None),
+        ];
+        let mut screen = Screen::new(forms, 0);
+        let at = Context {
+            layers: vec!["python", "base", "ci"],
+            ..context()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        terminal
+            .draw(|f| draw(f, &at, &pages, &mut screen))
+            .unwrap();
+        let line: String = (0..80)
+            .map(|x| terminal.backend().buffer()[(x, 2)].symbol())
+            .collect();
+        assert!(line.contains("python │ base ✓ │ ci"), "{line}");
+        let keys: String = (0..80)
+            .map(|x| terminal.backend().buffer()[(x, 19)].symbol())
+            .collect();
+        assert!(keys.contains("[] layer"), "{keys}");
+        // `]` and `[`, never past the ends.
+        assert_eq!(screen.key(key(KeyCode::Char(']'))), Outcome::Open);
+        assert_eq!(screen.tab, 1);
+        screen.key(key(KeyCode::Char(']')));
+        assert_eq!(screen.tab, 1);
+        screen.key(key(KeyCode::Char('[')));
+        assert_eq!(screen.tab, 0);
+        // Generate from the first tab shows the second, its refused text open.
+        let ctrl_s = KeyEvent {
+            modifiers: KeyModifiers::CONTROL,
+            ..key(KeyCode::Char('s'))
+        };
+        assert_eq!(screen.key(ctrl_s), Outcome::Open);
+        assert_eq!(screen.tab, 1);
+        assert!(matches!(
+            screen.form().mode,
+            Mode::Edit { error: Some(_), .. }
+        ));
+        screen.key(key(KeyCode::Char('x')));
+        screen.key(key(KeyCode::Enter));
+        // A click on the first tab.
+        let tab = screen.tabs[0];
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: tab.x,
+            row: tab.y,
+            modifiers: KeyModifiers::NONE,
+        };
+        screen.mouse(click);
+        assert_eq!(screen.tab, 0);
+        assert_eq!(screen.key(ctrl_s), Outcome::Generate);
     }
 }
