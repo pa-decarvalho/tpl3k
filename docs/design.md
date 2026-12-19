@@ -419,6 +419,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   checks every tab first; a `[[checks]]` refusal (which may use an earlier
   layer's exports) reopens the screen on that layer's tab, every answer
   typed kept, and an inquire prompt of another layer is not asked again.
+  Two new layers that ask a question of the same name ask it in each tab,
+  each layer keeping its own answer: simple and predictable; `[shared]`
+  already shares a value on purpose. Rejected: asking it once and writing
+  it in each layer, or in `[shared]` (#206).
   The later prompts (a new question without a default, a refused answer)
   stay inquire's until #200 covers them. `init` keeps its manifest in
   memory until the questions are answered (#204, #198): a cancel, even at a
