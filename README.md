@@ -167,7 +167,9 @@ when = "{{ use_click }}"   # generated only when true
   `{{ }}` of a CI file needs no escaping. File and folder names are always
   rendered.
 - Try it without a project: `tpl3k render ./my-template /tmp/out`.
-- A full example: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
+- A full example: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example),
+  and on top of it, for several layers,
+  [tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci).
 
 ## Learn more
 
