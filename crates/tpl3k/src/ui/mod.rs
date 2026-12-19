@@ -22,6 +22,8 @@ pub struct Page<'a> {
     pub given: toml::Table,
     /// Its template's name and version, shown in the header.
     pub template: String,
+    /// A layer generated before: its questions are new.
+    pub new: bool,
 }
 
 /// Where the screen is: the manifest's layers, the page shown first.

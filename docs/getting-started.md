@@ -61,7 +61,10 @@ A question shown or hidden by another's answer (`when`) follows it as you
 type, and `validate` is checked before the popup closes. Only an answer that differs from the default goes to the manifest: keep a
 default and the project follows the template's, when a new release changes
 it (`tpl3k set` freezes it). Without a terminal, or with `--no-input`, the
-defaults are taken. Later syncs ask only a new question without a default.
+defaults are taken. When a new release of a template adds questions, the
+next sync (or `upgrade`) shows them in the same screen, `NEW QUESTIONS`,
+their default filled in; without a terminal it asks only a new question
+without a default.
 
 To read and answer them in a file instead, stop before the sync:
 
