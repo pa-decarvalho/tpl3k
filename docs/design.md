@@ -291,6 +291,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   without a terminal nothing is asked already. No `--defaults`: a question
   with a default is never asked. An answer no question takes is kept, as
   in the manifest.
+  `init` takes several templates (#217), the layers in that order, one
+  screen: `<layer>.<key>` (a table named as the layer in a file) is that
+  layer's answer, a key without a prefix goes to `[shared]` with several
+  templates (the layer's with one). The prefix counts only when it names one
+  of the command's layers, so a question whose name holds a dot still works.
+  The user preferred the prefix, `[shared]` is the simpler default: both.
 
 - `.tpl3k/project.lock` (written by the tool, committed) holds what the last sync
   applied: each layer with its answers (defaults included), each generated

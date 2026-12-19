@@ -49,11 +49,11 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create .tpl3k/project.toml; with a template, ask the missing answers, then sync
+    /// Create .tpl3k/project.toml; with templates, ask the missing answers, then sync
     Init {
-        /// Template to use as the first layer: a folder, a Git URL, gh:<owner>/<repo> or
+        /// Templates, the layers in that order: a folder, a Git URL, gh:<owner>/<repo> or
         /// gl:<group>/<project>
-        src: Option<String>,
+        src: Vec<String>,
         /// Only write the manifest, with the template's questions to answer there
         #[arg(long)]
         no_sync: bool,
@@ -122,7 +122,8 @@ enum Command {
 /// The new layer's answers, written in the manifest before the first sync.
 #[derive(Args)]
 struct AnswerArgs {
-    /// An answer, <key>=<value> (repeatable); the value read as TOML (8080, true, ["a"]), else as text
+    /// An answer, <key>=<value> (repeatable); the value read as TOML (8080, true, ["a"]), else as
+    /// text. With `init`: <layer>.<key> a layer's; <key> in [shared] with several templates
     #[arg(long, short = 'a', value_name = "KEY=VALUE")]
     answer: Vec<String>,
     /// Answers from a TOML file, `key = value`; --answer wins over it
@@ -131,14 +132,15 @@ struct AnswerArgs {
 }
 
 impl AnswerArgs {
-    /// The answers, the file's first, then each --answer.
-    fn answers(&self) -> Result<toml::Table> {
+    /// The answers, the file's first, then each --answer. `layers`: those whose table in the
+    /// file holds their answers (`init` with several templates).
+    fn answers(&self, layers: &[String]) -> Result<toml::Table> {
         let mut answers = match &self.answers_file {
             Some(path) => {
                 let text = std::fs::read_to_string(path)
                     .into_diagnostic()
                     .wrap_err_with(|| format!("cannot read {}", path.display()))?;
-                file_answers(&text)
+                file_answers(&text, layers)
                     .wrap_err_with(|| format!("{}: not a TOML table", path.display()))?
             }
             None => toml::Table::new(),
@@ -157,17 +159,76 @@ impl AnswerArgs {
 
 /// An `--answers-file`'s answers, typed as `--answer`'s: a float or a date is its text as written
 /// (`3.10` stays "3.10", a choice's text).
-fn file_answers(text: &str) -> Result<toml::Table> {
+fn file_answers(text: &str, layers: &[String]) -> Result<toml::Table> {
     let mut answers: toml::Table = toml::from_str(text).into_diagnostic()?;
     let doc: toml_edit::DocumentMut = text.parse().into_diagnostic()?;
-    for (key, value) in &mut answers {
-        if let toml::Value::Float(_) | toml::Value::Datetime(_) = value
-            && let Some(written) = doc.get(key).and_then(toml_edit::Item::as_value)
-        {
-            *value = written.to_string().trim().into();
+    as_written(&mut answers, doc.as_table(), layers);
+    Ok(answers)
+}
+
+/// Each float or date of `answers` as written in `doc`, also in a layer's table.
+fn as_written(answers: &mut toml::Table, doc: &dyn toml_edit::TableLike, layers: &[String]) {
+    for (key, value) in answers {
+        match (value, doc.get(key)) {
+            (toml::Value::Table(table), Some(item)) if layers.contains(key) => {
+                if let Some(written) = item.as_table_like() {
+                    as_written(table, written, &[]);
+                }
+            }
+            (value @ (toml::Value::Float(_) | toml::Value::Datetime(_)), Some(item)) => {
+                if let Some(written) = item.as_value() {
+                    *value = written.to_string().trim().into();
+                }
+            }
+            _ => {}
         }
     }
-    Ok(answers)
+}
+
+/// `init`'s answers, with several templates: `<layer>.<key>`, or a table named as a layer,
+/// that layer's; the others `[shared]`'s. With one, the layer's, as given.
+fn init_answers(manifest: &mut ManifestFile, answers: &toml::Table) {
+    let names = layer_names(manifest);
+    match manifest.manifest().layers.len() {
+        0 => return,
+        1 => return set_answers(manifest, answers),
+        _ => {}
+    }
+    for (key, value) in answers {
+        // A layer's name may hold dots: the longest that starts the key.
+        let prefixed = names
+            .iter()
+            .enumerate()
+            .filter_map(|(i, name)| Some((i, key.strip_prefix(name.as_str())?.strip_prefix('.')?)))
+            .min_by_key(|(_, rest)| rest.len());
+        let table = names.iter().position(|n| n == key).zip(value.as_table());
+        match (table, prefixed) {
+            (Some((index, table)), _) => {
+                for (key, value) in table {
+                    manifest.set_answer(index, key, value);
+                }
+            }
+            (None, Some((index, key))) => manifest.set_answer(index, key, value),
+            (None, None) => manifest.set_shared(key, value),
+        }
+    }
+}
+
+/// The names of the manifest's layers, with several; else none: one layer's answers need no
+/// name.
+fn layer_names(manifest: &ManifestFile) -> Vec<String> {
+    let layers = &manifest.manifest().layers;
+    let names = layers.iter().map(|l| l.name().to_owned());
+    names.filter(|_| layers.len() > 1).collect()
+}
+
+/// A manifest with a layer per template, in order: two of the same name are an error.
+fn with_layers(project: &Path, src: &[String]) -> Result<ManifestFile> {
+    let mut manifest = ManifestFile::new(None);
+    for src in src {
+        manifest.add_layer(&relative_to_root(project, src.clone()), None, None)?;
+    }
+    Ok(manifest)
 }
 
 /// Writes `answers` as the last layer's.
@@ -198,28 +259,32 @@ fn run(cli: Cli) -> Result<u8> {
             no_sync,
             answers,
         } => {
-            if src.is_none() && (!answers.answer.is_empty() || answers.answers_file.is_some()) {
+            if src.is_empty() && (!answers.answer.is_empty() || answers.answers_file.is_some()) {
                 return Err(miette!(
                     "--answer and --answers-file answer a template: give its source"
                 ));
             }
-            let answers = answers.answers()?;
-            let src = src.map(|s| expand_source(&s)).transpose()?;
-            if let (Some(src), false) = (&src, no_sync) {
-                return init_sync(&cli.project, src, &answers, git);
+            let src = src
+                .iter()
+                .map(|s| expand_source(s))
+                .collect::<Result<Vec<_>>>()?;
+            let answers = answers.answers(&layer_names(&with_layers(&cli.project, &src)?))?;
+            if !src.is_empty() && !no_sync {
+                return init_sync(&cli.project, &src, &answers, git);
             }
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
-            let src = src.map(|s| relative_to_root(&cli.project, s));
-            let mut new = ManifestFile::new(src.as_deref());
-            // `init` refuses an existing manifest: nothing to fetch then.
-            let next = if no_sync && src.is_some() && !manifest.exists() {
-                add_questions(&mut new, &cli.project, git)?
-            } else {
-                ""
-            };
-            if src.is_some() {
-                set_answers(&mut new, &answers);
+            let mut new = ManifestFile::new(None);
+            let mut next = "";
+            for src in src {
+                new.add_layer(&relative_to_root(&cli.project, src), None, None)?;
+                // `init` refuses an existing manifest: nothing to fetch then.
+                if !manifest.exists() && add_questions(&mut new, &cli.project, git)? {
+                    next = ANSWER_THEN_SYNC;
+                } else if next.is_empty() {
+                    next = SYNC;
+                }
             }
+            init_answers(&mut new, &answers);
             init(manifest, &new)?;
             print!("{next}");
             Ok(0)
@@ -268,12 +333,15 @@ fn run(cli: Cli) -> Result<u8> {
             no_sync,
             answers,
         } => {
-            let answers = answers.answers()?;
+            let answers = answers.answers(&[])?;
             let src = relative_to_root(&cli.project, expand_source(&src)?);
             if no_sync {
                 let mut edited = read_manifest(manifest)?;
                 edited.add_layer(&src, name.as_deref(), version.as_deref())?;
-                let next = add_questions(&mut edited, &cli.project, git)?;
+                let next = match add_questions(&mut edited, &cli.project, git)? {
+                    true => ANSWER_THEN_SYNC,
+                    false => SYNC,
+                };
                 set_answers(&mut edited, &answers);
                 sync::write_atomic(manifest, edited.to_string().as_bytes(), false)?;
                 print!("Edited {}\n{next}", manifest.display());
@@ -403,9 +471,13 @@ fn pin_major(manifest_path: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// What to do after `--no-sync`.
+const SYNC: &str = "Then run `tpl3k sync`\n";
+const ANSWER_THEN_SYNC: &str = "Answer the template's questions there, then run `tpl3k sync`\n";
+
 /// `--no-sync`: the questions of the last layer's template, and the version `init` pins.
-/// Returns what to tell the user to do next.
-fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Result<&'static str> {
+/// Returns whether it has questions.
+fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Result<bool> {
     let index = manifest.manifest().layers.len() - 1;
     let layer = &manifest.manifest().layers[index];
     let spec = if git::is_git(&layer.src) {
@@ -423,10 +495,7 @@ fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Res
         .add_questions(&spec)
         .into_diagnostic()
         .wrap_err("--no-sync needs the layers written as [[layers]]")?;
-    Ok(match spec.questions.is_empty() {
-        true => "Then run `tpl3k sync`\n",
-        false => "Answer the template's questions there, then run `tpl3k sync`\n",
-    })
+    Ok(!spec.questions.is_empty())
 }
 
 fn manifest_path(project: &Path) -> PathBuf {
@@ -440,11 +509,11 @@ fn manifest_path(project: &Path) -> PathBuf {
 /// `init` from a template, then the first sync. The manifest stays in memory until the
 /// questions are answered: a cancel leaves nothing, and the screen may choose another folder.
 /// Any other error writes the project's folder and manifest, to fix and `tpl3k sync`.
-fn init_sync(project: &Path, src: &str, answers: &toml::Table, git: git::Git) -> Result<u8> {
+fn init_sync(project: &Path, src: &[String], answers: &toml::Table, git: git::Git) -> Result<u8> {
     let new = |project: &Path| {
-        let mut manifest = ManifestFile::new(Some(&relative_to_root(project, src.to_owned())));
-        set_answers(&mut manifest, answers);
-        manifest
+        let mut manifest = with_layers(project, src)?;
+        init_answers(&mut manifest, answers);
+        Ok::<_, miette::Report>(manifest)
     };
     let create = |project: &Path, manifest: &ManifestFile| {
         std::fs::create_dir_all(project).into_diagnostic()?;
@@ -466,7 +535,7 @@ fn init_sync(project: &Path, src: &str, answers: &toml::Table, git: git::Git) ->
     let mut folder = None;
     let prepared = sync::prepare_from(
         &manifest,
-        new(project),
+        new(project)?,
         &mut folder,
         git,
         false,
@@ -482,19 +551,19 @@ fn init_sync(project: &Path, src: &str, answers: &toml::Table, git: git::Git) ->
         // In the folder chosen on the screen, if any.
         Err(e) => {
             let project = folder.as_deref().unwrap_or(project);
-            create(project, &new(project))?;
+            create(project, &new(project)?)?;
             return Err(was_created(&manifest_path(project))(e));
         }
     };
     let written = match folder {
         None => {
-            create(project, &new(project))?;
+            create(project, &new(project)?)?;
             sync::apply_prepared(&manifest, prepared, false)
         }
         // Another folder: its own plan, with the answers of the screen.
         Some(folder) => {
             manifest = manifest_path(&folder);
-            let mut chosen = new(&folder);
+            let mut chosen = new(&folder)?;
             for (layer, name, value) in prepared.asked() {
                 chosen.set_answer(layer, name, value);
             }
@@ -504,10 +573,17 @@ fn init_sync(project: &Path, src: &str, answers: &toml::Table, git: git::Git) ->
     }
     .map_err(was_created(&manifest))?;
     // The project is generated: a manifest left without `version` is only a warning.
-    let pinned =
-        read_manifest(&manifest).and_then(|m| pin_major(&manifest, m.manifest().layers[0].name()));
-    if let Err(e) = pinned {
-        eprintln!("warning: {e:?}");
+    let names = read_manifest(&manifest).map(|m| {
+        let layers = m.manifest().layers.iter();
+        layers.map(|l| l.name().to_owned()).collect::<Vec<_>>()
+    });
+    for pinned in names.map_or_else(
+        |e| vec![Err(e)],
+        |names| names.iter().map(|n| pin_major(&manifest, n)).collect(),
+    ) {
+        if let Err(e) = pinned {
+            eprintln!("warning: {e:?}");
+        }
     }
     Ok(if written { 2 } else { 0 })
 }
