@@ -1,3 +1,11 @@
+# [0.16.0](https://github.com/pa-decarvalho/tpl3k/compare/0.15.0...0.16.0) - 2026-12-19
+
+### 🚀 Features
+
+- the project folder in the questions' screen, nothing created before Generate (#205) [_(70cf5562)_](https://github.com/pa-decarvalho/tpl3k/commit/70cf55628543817b54e53f0589e9ce615d4aac6a)
+
+- the questions of a new layer in one screen (#202) [_(67e2c93a)_](https://github.com/pa-decarvalho/tpl3k/commit/67e2c93a033bb9ee5a7fc09f8d79f7c2234b5b52)
+
 # [0.15.0](https://github.com/pa-decarvalho/tpl3k/compare/0.14.0...0.15.0) - 2026-12-18
 
 ### 🚀 Features
