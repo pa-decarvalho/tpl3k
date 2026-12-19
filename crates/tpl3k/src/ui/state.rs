@@ -5,6 +5,7 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::{Position, Rect};
 use ratatui::widgets::TableState;
+use ratatui_textarea::{CursorMove, TextArea};
 use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
 
 pub struct Field<'a> {
@@ -14,12 +15,12 @@ pub struct Field<'a> {
     pub seen: bool,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum Mode {
     Browse,
     /// The text being typed, and why the last one was refused.
     Edit {
-        text: String,
+        text: TextArea<'static>,
         error: Option<String>,
     },
     /// The cursor in the choices.
@@ -28,8 +29,30 @@ pub enum Mode {
     List {
         items: Vec<String>,
         at: usize,
-        typing: Option<String>,
+        typing: Option<TextArea<'static>>,
     },
+}
+
+/// A text to type in, the cursor at its end.
+pub fn editor(text: &str) -> TextArea<'static> {
+    let mut editor = TextArea::new(text.split('\n').map(str::to_owned).collect());
+    editor.move_cursor(CursorMove::Bottom);
+    editor.move_cursor(CursorMove::End);
+    editor
+}
+
+/// What was typed.
+pub fn typed_text(editor: &TextArea) -> String {
+    editor.lines().join("\n")
+}
+
+/// A key in a text: Ctrl-M and Ctrl-J are Enter (a terminal may send its Enter as one).
+fn in_text(key: KeyEvent) -> KeyEvent {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Char('m' | 'j') if ctrl => KeyEvent::from(KeyCode::Enter),
+        _ => key,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +99,7 @@ impl<'a> Screen<'a> {
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
-        let browse = self.form().mode == Mode::Browse;
+        let browse = matches!(self.form().mode, Mode::Browse);
         match key.code {
             KeyCode::Char('[') if browse => self.tab = self.tab.saturating_sub(1),
             KeyCode::Char(']') if browse => self.tab = (self.tab + 1).min(self.forms.len() - 1),
@@ -92,7 +115,7 @@ impl<'a> Screen<'a> {
         let at = Position::new(event.column, event.row);
         let click = event.kind == MouseEventKind::Down(MouseButton::Left);
         match self.tabs.iter().position(|tab| tab.contains(at)) {
-            Some(tab) if click && self.form().mode == Mode::Browse => self.tab = tab,
+            Some(tab) if click && matches!(self.form().mode, Mode::Browse) => self.tab = tab,
             _ => {
                 let outcome = self.form().mouse(event);
                 return self.generate(outcome);
@@ -113,6 +136,11 @@ impl<'a> Screen<'a> {
             }
         }
         Outcome::Generate
+    }
+
+    /// A text pasted (bracketed paste): typed in the open text, if any.
+    pub fn paste(&mut self, text: &str) {
+        self.form().paste(text);
     }
 }
 
@@ -221,9 +249,8 @@ impl<'a> Form<'a> {
                 self.table.select(Some(row));
                 self.focus = Focus::Table;
                 if matches!(f.q.kind, QuestionType::String | QuestionType::Int) {
-                    let text = plain(&f.value);
                     self.mode = Mode::Edit {
-                        text,
+                        text: editor(&plain(&f.value)),
                         error: Some(why),
                     };
                 }
@@ -273,12 +300,20 @@ impl<'a> Form<'a> {
         if ctrl && key.code == KeyCode::Char('c') {
             return Outcome::Cancel;
         }
+        let typing = matches!(
+            self.mode,
+            Mode::Edit { .. }
+                | Mode::List {
+                    typing: Some(_),
+                    ..
+                }
+        );
         let outcome = match self.mode {
             Mode::Browse => self.browse(key.code, ctrl),
-            // A Ctrl key types nothing in a popup.
-            _ if ctrl => Outcome::Open,
+            // A Ctrl key does nothing in a popup, but in a text (word moves, undo).
+            _ if ctrl && !typing => Outcome::Open,
             _ => {
-                self.popup(key.code);
+                self.popup(key);
                 Outcome::Open
             }
         };
@@ -287,7 +322,7 @@ impl<'a> Form<'a> {
     }
 
     pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
-        if self.mode != Mode::Browse {
+        if !matches!(self.mode, Mode::Browse) {
             return Outcome::Open;
         }
         let at = Position::new(event.column, event.row);
@@ -386,18 +421,39 @@ impl<'a> Form<'a> {
                 };
             }
             (QuestionType::String | QuestionType::Int, KeyCode::Enter) => {
-                let text = match &f.value {
-                    toml::Value::String(s) => s.clone(),
-                    v => v.to_string(),
+                self.mode = Mode::Edit {
+                    text: editor(&plain(&f.value)),
+                    error: None,
                 };
-                self.mode = Mode::Edit { text, error: None };
             }
             _ => {}
         }
     }
 
+    /// A text pasted in the open text, on one line when it takes one.
+    fn paste(&mut self, pasted: &str) {
+        let multiline = self.fields[self.current()].q.multiline;
+        // No control character in an answer: a terminal would obey it once printed.
+        let pasted: String = pasted
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .chars()
+            .filter(|&c| c == '\n' || !c.is_control())
+            .collect();
+        match &mut self.mode {
+            Mode::Edit { text, .. } if multiline => drop(text.insert_str(pasted)),
+            Mode::Edit { text, .. }
+            | Mode::List {
+                typing: Some(text), ..
+            } => drop(text.insert_str(pasted.replace('\n', " "))),
+            _ => {}
+        }
+    }
+
     /// A key in the open popup.
-    fn popup(&mut self, code: KeyCode) {
+    fn popup(&mut self, key: KeyEvent) {
+        let key = in_text(key);
+        let code = key.code;
         let i = self.current();
         let folder = self.is_folder(i);
         let f = &mut self.fields[i];
@@ -405,18 +461,19 @@ impl<'a> Form<'a> {
             Mode::Browse => {}
             Mode::Edit { text, error } => match code {
                 KeyCode::Esc if !f.q.multiline => self.mode = Mode::Browse,
-                KeyCode::Enter if f.q.multiline => text.push('\n'),
                 // Esc ends a text of several lines; Enter, of one.
-                KeyCode::Enter | KeyCode::Esc => match parse(f, folder, text) {
-                    Ok(value) => {
-                        f.value = value;
-                        self.mode = Mode::Browse;
+                KeyCode::Esc | KeyCode::Enter if code == KeyCode::Esc || !f.q.multiline => {
+                    match parse(f, folder, &typed_text(text)) {
+                        Ok(value) => {
+                            f.value = value;
+                            self.mode = Mode::Browse;
+                        }
+                        Err(why) => *error = Some(why),
                     }
-                    Err(why) => *error = Some(why),
-                },
-                KeyCode::Backspace => drop(text.pop()),
-                KeyCode::Char(c) => text.push(c),
-                _ => {}
+                }
+                // A Tab breaks no text of one line.
+                KeyCode::Tab if !f.q.multiline => {}
+                _ => drop(text.input(key)),
             },
             Mode::Pick(at) => {
                 let n = f.q.choices.len();
@@ -448,7 +505,7 @@ impl<'a> Form<'a> {
             }
             Mode::List { items, at, typing } => match (typing.take(), code) {
                 (Some(buffer), KeyCode::Enter) => {
-                    let item = buffer.trim().to_owned();
+                    let item = typed_text(&buffer).trim().to_owned();
                     let adding = *at == items.len();
                     let typed = !item.is_empty();
                     match (adding, typed) {
@@ -461,18 +518,15 @@ impl<'a> Form<'a> {
                         }
                     }
                     // A new item opens the next one: a list is typed line by line.
-                    *typing = (adding && typed).then(String::new);
+                    *typing = (adding && typed).then(|| editor(""));
                 }
                 (Some(_), KeyCode::Esc) => {}
-                (Some(mut buffer), KeyCode::Backspace) => {
-                    buffer.pop();
+                (Some(mut buffer), _) => {
+                    if code != KeyCode::Tab {
+                        buffer.input(key);
+                    }
                     *typing = Some(buffer);
                 }
-                (Some(mut buffer), KeyCode::Char(c)) => {
-                    buffer.push(c);
-                    *typing = Some(buffer);
-                }
-                (Some(buffer), _) => *typing = Some(buffer),
                 (None, KeyCode::Up | KeyCode::Char('k')) => *at = at.saturating_sub(1),
                 (None, KeyCode::Down | KeyCode::Char('j')) => *at = (*at + 1).min(items.len()),
                 (None, KeyCode::Char('K')) if *at > 0 && *at < items.len() => {
@@ -488,10 +542,14 @@ impl<'a> Form<'a> {
                 }
                 (None, KeyCode::Char('a')) => {
                     *at = items.len();
-                    *typing = Some(String::new());
+                    *typing = Some(editor(""));
                 }
                 (None, KeyCode::Enter) => {
-                    *typing = Some(items.get(*at).cloned().unwrap_or_default())
+                    // An item is typed on one line.
+                    let item = items
+                        .get(*at)
+                        .map_or(String::new(), |i| i.replace('\n', " "));
+                    *typing = Some(editor(&item));
                 }
                 (None, KeyCode::Esc | KeyCode::Tab) => {
                     f.value = toml::Value::Array(items.drain(..).map(Into::into).collect());
@@ -681,7 +739,7 @@ default = {}
         press(&mut form, &[KeyCode::Backspace, KeyCode::Backspace]);
         press(&mut form, &typed("shop"));
         press(&mut form, &[KeyCode::Enter]);
-        assert_eq!(form.mode, Mode::Browse);
+        assert!(matches!(form.mode, Mode::Browse));
         assert_eq!(form.answers().get("name"), Some(&"shop".into()));
         // Esc leaves a one-line text as it was.
         press(
@@ -778,7 +836,7 @@ default = {}
         press(&mut form, &[KeyCode::Up, KeyCode::Char('d'), KeyCode::Esc]);
         let items = toml::Value::Array(vec!["api, v2".into(), "shop".into()]);
         assert_eq!(form.answers().get("keywords"), Some(&items));
-        assert_eq!(form.mode, Mode::Browse);
+        assert!(matches!(form.mode, Mode::Browse));
     }
 
     #[test]
@@ -877,13 +935,27 @@ default = {}
         assert_eq!(form.answers().get("name"), Some(&"shop".into()));
         press(&mut form, &[KeyCode::Enter]);
         form.key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
-        assert_eq!(
-            form.mode,
-            Mode::Edit {
-                text: "shop".into(),
-                error: None
-            }
+        assert!(
+            matches!(&form.mode, Mode::Edit { text, error: None } if typed_text(text) == "shop"),
+            "{:?}",
+            form.mode
         );
+    }
+
+    #[test]
+    fn a_text_is_edited_where_its_cursor_is() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
+        press(&mut form, &[KeyCode::Enter, KeyCode::Home]);
+        press(&mut form, &typed("my"));
+        // A text of one line: a paste's lines joined, a Tab ignored.
+        form.paste("x\r\ny\x1b");
+        press(&mut form, &[KeyCode::Tab, KeyCode::Right, KeyCode::Delete]);
+        let Mode::Edit { text, .. } = &form.mode else {
+            panic!("{:?}", form.mode);
+        };
+        assert_eq!(typed_text(text), "myx yap");
     }
 
     #[test]

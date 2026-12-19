@@ -433,6 +433,13 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `[[checks]]` refusal of an updated layer ends the sync with its error (the
   screen shows only the new questions, which may not be what it refuses);
   a new layer's reopens the screen on its tab.
+  A text is typed with `ratatui-textarea` (#214), the ratatui organisation's
+  continuation of `tui-textarea`, as the editing engine only: the popup draws
+  its lines and cursor itself, in the screen's look. A cursor written by hand
+  would be ~50 lines for one line, many more for several; the crate brings
+  ↑↓ between lines, word moves and undo. A paste comes in one go (bracketed
+  paste; without it, as keys): on one line for a text of one line, without
+  control characters, a terminal would obey them once the answer is printed.
   To change answers, `upgrade` opens the screen on every layer it moves
   (#210), also without a new release, as `copier update` does: every
   question, filled in with what a sync gives it (the manifest's answer, else
