@@ -438,7 +438,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   question, filled in with what a sync gives it (the manifest's answer, else
   the template's default, else the lock's); those the lock answered are
   seen, the new ones not. What differs from the default or from the
-  manifest's answer goes to the manifest; a `[[checks]]` refusal reopens the
+  manifest's answer goes to the manifest, one put back to its default is
+  removed from it (#212), so the project follows the template's again; a `[[checks]]` refusal reopens the
   screen. `[shared]` answers stay out: a same question in two tabs would
   write one value twice; they are changed in the manifest. `--no-input`
   skips the screen. `set` was removed then: in a terminal, `upgrade`; in a
