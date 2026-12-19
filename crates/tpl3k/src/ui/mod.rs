@@ -6,7 +6,8 @@ mod state;
 use std::io;
 
 use ratatui::crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event, KeyEventKind,
 };
 use ratatui::crossterm::execute;
 use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
@@ -70,21 +71,26 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
         return Ok(Some(filled(&screen)));
     }
     let mut terminal = ratatui::try_init()?;
-    // Without the mouse, the keys still work.
+    // Without the mouse, the keys still work; without bracketed paste, a paste comes as keys.
     let _ = execute!(io::stdout(), EnableMouseCapture);
+    let _ = execute!(io::stdout(), EnableBracketedPaste);
     let outcome = (|| loop {
         terminal.draw(|f| draw::draw(f, at, pages, &mut screen))?;
         let outcome = match event::read()? {
             // Windows also sends the key's release.
             Event::Key(key) if key.kind == KeyEventKind::Press => screen.key(key),
             Event::Mouse(mouse) => screen.mouse(mouse),
+            Event::Paste(text) => {
+                screen.paste(&text);
+                Outcome::Open
+            }
             _ => Outcome::Open,
         };
         if outcome != Outcome::Open {
             return Ok::<_, io::Error>(outcome);
         }
     })();
-    let _ = execute!(io::stdout(), DisableMouseCapture);
+    let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     Ok((outcome? == Outcome::Generate).then(|| filled(&screen)))
 }

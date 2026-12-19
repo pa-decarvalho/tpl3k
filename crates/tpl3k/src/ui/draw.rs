@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, BorderType, Cell, Clear, Padding, Paragraph, Row, Table, Tabs, Wrap,
 };
+use ratatui_textarea::{DataCursor, TextArea};
 use tpl3k_core::model::{Question, QuestionType};
 
 use super::state::{Field, Focus, Form, Mode, Screen, plain};
@@ -240,18 +241,11 @@ fn keys(form: &Form, tabs: bool) -> Line<'static> {
 
 fn popup(frame: &mut Frame, body: Rect, form: &Form) {
     let field = &form.fields[form.current()];
-    let cursor = || Span::styled(" ", Style::new().bg(TEAL));
     let mut lines = vec![Line::styled(help(form), fg(SILVER)), Line::default()];
     let kind = match &form.mode {
         Mode::Browse => return,
         Mode::Edit { text, error } => {
-            lines.extend(
-                text.split('\n')
-                    .map(|l| Line::styled(l.to_owned(), fg(CHROME))),
-            );
-            if let Some(last) = lines.last_mut() {
-                last.push_span(cursor());
-            }
+            lines.extend(typed_lines(text));
             if let Some(why) = error {
                 lines.push(Line::default());
                 lines.push(Line::styled(why.clone(), fg(RED)));
@@ -290,7 +284,8 @@ fn popup(frame: &mut Frame, body: Rect, form: &Form) {
                 let number = Span::styled(format!("{:>2}  ", i + 1), fg(DIM));
                 match (items.get(i), typing.as_ref().filter(|_| here)) {
                     (_, Some(buffer)) => {
-                        spans.extend([number, Span::styled(buffer.clone(), fg(CHROME)), cursor()]);
+                        spans.push(number);
+                        spans.extend(typed_lines(buffer).remove(0).spans);
                     }
                     (Some(item), None) => {
                         spans.extend([number, Span::styled(item.clone(), fg(CHROME))])
@@ -322,6 +317,7 @@ fn popup(frame: &mut Frame, body: Rect, form: &Form) {
     // The line of the cursor stays in a popup too small for every line.
     let cursor_line = match &form.mode {
         Mode::Pick(at) | Mode::List { at, .. } => 2 + at,
+        Mode::Edit { text, .. } => 2 + text.cursor().0,
         _ => lines.len() - 1,
     };
     let below = u16::try_from(cursor_line + 1).unwrap_or(u16::MAX);
@@ -335,6 +331,25 @@ fn popup(frame: &mut Frame, body: Rect, form: &Form) {
             .block(panel(&format!("{} · {kind}", field.name), TEAL)),
         area,
     );
+}
+
+/// A text being typed, by line, the cursor where it is.
+fn typed_lines(text: &TextArea) -> Vec<Line<'static>> {
+    let DataCursor(row, col) = text.cursor();
+    let line = |(i, l): (usize, &String)| {
+        if i != row {
+            return Line::styled(l.clone(), fg(CHROME));
+        }
+        let at = l.char_indices().nth(col).map_or(l.len(), |(b, _)| b);
+        let mut after = l[at..].chars();
+        let under = after.next().map_or_else(|| " ".to_owned(), String::from);
+        Line::from(vec![
+            Span::styled(l[..at].to_owned(), fg(CHROME)),
+            Span::styled(under, Style::new().fg(BG).bg(TEAL)),
+            Span::styled(after.as_str().to_owned(), fg(CHROME)),
+        ])
+    };
+    text.lines().iter().enumerate().map(line).collect()
 }
 
 /// The selected row's help; for a folder that holds files, what becomes of them.
@@ -559,7 +574,7 @@ default = []
         form.mode = Mode::List {
             items: vec!["web".into(), "api, v2".into()],
             at: 2,
-            typing: Some("sh".into()),
+            typing: Some(crate::ui::state::editor("sh")),
         };
         let text = screen(form, &spec, &context()).0.join("\n");
         assert!(text.contains("KEYWORDS · LIST"), "{text}");
