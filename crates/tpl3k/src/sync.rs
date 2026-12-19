@@ -45,8 +45,6 @@ pub struct Prepared {
     pub after: Vec<Run>,
     /// The templates' messages, printed at the end.
     messages: Vec<String>,
-    /// A new project's folder, when the user chose another one than the manifest's.
-    pub folder: Option<PathBuf>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -88,14 +86,23 @@ pub fn real(dir: &Path) -> Option<PathBuf> {
     let dir = std::path::absolute(dir).ok()?;
     dir.ancestors().find_map(|parent| {
         let rest = dir.strip_prefix(parent).ok()?;
-        Some(parent.canonicalize().ok()?.join(rest))
+        let real = parent.canonicalize().ok()?;
+        // Windows' `\\?\C:\…`, which Git reads as a host: `C:\…`.
+        let text = real.to_string_lossy();
+        let real = match text.strip_prefix(r"\\?\") {
+            Some(drive) if !drive.starts_with("UNC") => PathBuf::from(drive),
+            _ => real,
+        };
+        Some(real.join(rest))
     })
 }
 
-/// A local source, stored from the project's root, as a path from the real root: its `..` taken
-/// away by hand, as the root may not exist yet.
+/// A local source, stored from the project's root, as a real path: the part that exists
+/// resolved by the system (links), the `..` of the rest taken away by hand, as the root may not
+/// exist yet (`init`).
 pub fn local_source(root: &Path, src: &str) -> PathBuf {
-    let full = real(root).unwrap_or_else(|| root.to_path_buf()).join(src);
+    let joined = root.join(src);
+    let full = real(&joined).unwrap_or(joined);
     let mut path = PathBuf::new();
     for part in full.components() {
         match part {
@@ -180,14 +187,27 @@ pub fn prepare(
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
     let manifest = ManifestFile::parse(&text)?;
-    prepare_from(manifest_path, manifest, git, no_input, restore, only, run)
+    let folder = &mut None;
+    prepare_from(
+        manifest_path,
+        manifest,
+        folder,
+        git,
+        no_input,
+        restore,
+        only,
+        run,
+    )
 }
 
 /// `prepare` from a manifest in memory. One not yet written (`init`) is a new project: its
-/// folder is the screen's first question.
+/// folder is the screen's first question, and `folder` the one chosen when it is another,
+/// also when `prepare` fails after.
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_from(
     manifest_path: &Path,
     manifest: ManifestFile,
+    folder: &mut Option<PathBuf>,
     git: Git,
     no_input: bool,
     restore: Option<&str>,
@@ -196,7 +216,6 @@ pub fn prepare_from(
 ) -> Result<Prepared> {
     let new_project = !manifest_path.exists();
     let root = root(manifest_path);
-    let mut folder = None;
     let (old_text, mut old) = read_lock(&root)?;
 
     let layers = &manifest.manifest().layers;
@@ -277,7 +296,7 @@ pub fn prepare_from(
                 };
                 if let Some(chosen) = filled.folder.map(PathBuf::from) {
                     at.folder = Some(chosen.display().to_string());
-                    folder = Some(chosen).filter(|f| *f != root);
+                    *folder = Some(chosen).filter(|f| *f != root);
                 }
                 let filled = filled.answers;
                 for (name, value) in &filled {
@@ -302,11 +321,13 @@ pub fn prepare_from(
                 }
                 value
             };
-            let answers =
-                resolve::resolve_answers(&spec, &given, shared, first && synced && !screen, ask)?;
+            let ask_defaults = first && synced && !screen;
+            let answers = resolve::resolve_answers(&spec, &given, shared, ask_defaults, ask);
+            // Ctrl-C at a prompt: a question without default is then missing too.
             if template::INTERRUPTED.load(Ordering::Relaxed) {
                 return Err(Cancelled.into());
             }
+            let answers = answers?;
             match render::check_answers(&spec, &answers, &exported) {
                 // What was typed is not lost with the command: asked again.
                 Err(Error::RefusedAnswers { reasons, .. }) if screen => {
@@ -537,7 +558,6 @@ pub fn prepare_from(
         before,
         after,
         messages,
-        folder,
     })
 }
 
@@ -939,6 +959,6 @@ mod tests {
         std::fs::create_dir(&tpl).unwrap();
         let project = dir.path().join("new/app");
         let src = super::local_source(&project, "../../tpl");
-        assert_eq!(src, tpl.canonicalize().unwrap());
+        assert_eq!(Some(src), super::real(&tpl));
     }
 }

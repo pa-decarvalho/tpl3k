@@ -482,17 +482,30 @@ fn init_sync(project: &Path, src: &str, answers: &toml::Table, git: git::Git) ->
             manifest.display()
         ));
     }
-    let prepared = match sync::prepare_from(&manifest, new(project), git, false, None, None, true) {
+    let mut folder = None;
+    let prepared = sync::prepare_from(
+        &manifest,
+        new(project),
+        &mut folder,
+        git,
+        false,
+        None,
+        None,
+        true,
+    );
+    let prepared = match prepared {
         Ok(prepared) => prepared,
         Err(e) if e.downcast_ref::<sync::Cancelled>().is_some() => {
             return Err(miette!("cancelled: nothing was created"));
         }
+        // In the folder chosen on the screen, if any.
         Err(e) => {
+            let project = folder.as_deref().unwrap_or(project);
             create(project, &new(project))?;
-            return Err(was_created(&manifest)(e));
+            return Err(was_created(&manifest_path(project))(e));
         }
     };
-    let written = match prepared.folder.clone() {
+    let written = match folder {
         None => {
             create(project, &new(project))?;
             sync::apply_prepared(&manifest, prepared, false)

@@ -468,13 +468,18 @@ fn check(f: &Field, folder: bool, value: &toml::Value) -> Result<(), String> {
         return tpl3k_core::resolve::check(f.name, f.q, value).map_err(|e| e.to_string());
     }
     let path = plain(value);
+    let dir = std::path::Path::new(&path);
     if path.trim().is_empty() {
         return Err("a folder is needed: `.` for this one".into());
     }
-    if std::path::Path::new(&path)
-        .join(crate::sync::MANIFEST)
-        .exists()
-    {
+    // The shell expands `~` in `--project`; here it would be a folder named `~`.
+    if path.starts_with('~') {
+        return Err("`~` is not expanded here: write the whole path".into());
+    }
+    if dir.exists() && !dir.is_dir() {
+        return Err(format!("{path} is a file"));
+    }
+    if dir.join(crate::sync::MANIFEST).exists() {
         return Err(format!("{path} already holds a tpl3k project"));
     }
     Ok(())

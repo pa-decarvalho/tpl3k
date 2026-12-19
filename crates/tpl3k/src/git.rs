@@ -4,7 +4,6 @@
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -55,11 +54,7 @@ impl Git {
         let url = if remote {
             url
         } else {
-            let path = crate::sync::local_source(&root, &url);
-            fs::canonicalize(&path)
-                .unwrap_or(path)
-                .display()
-                .to_string()
+            crate::sync::local_source(&root, &url).display().to_string()
         };
         let key = url.clone();
         let id = &plan::hash(key.as_bytes())["sha256:".len()..][..16];
