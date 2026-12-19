@@ -187,11 +187,10 @@ pub fn prepare(
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
     let manifest = ManifestFile::parse(&text)?;
-    let folder = &mut None;
     prepare_from(
         manifest_path,
         manifest,
-        folder,
+        &mut None,
         git,
         no_input,
         restore,
