@@ -58,7 +58,7 @@ the freedom of a command was preferred.
   as a move by hand (#112) and the 3-way merge keeps the local changes. Else
   it would be a new file, and a conflict.
 - A failing command stops the sync: before, no file written, but the commands
-  before it ran, so the manifest edited by `upgrade` or `set` stays and
+  before it ran, so the manifest edited by `upgrade` stays and
   `tpl3k sync` runs them again (they must be safe to run twice, as Copier
   asks); after, the files and the lock are written, the commands left are
   listed. With conflicts, the `after` commands wait, listed: they would read
@@ -285,12 +285,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `init` and `add` take `--answer <key>=<value>` (`-a`, repeatable) and
   `--answers-file <toml>` (#167), Copier's `--data` and `--data-file` named
   after what they hold, the answers (`--var` would mean `[variables]`,
-  `--set` the command `set`): the new
-  layer's answers, written in the manifest before the first sync, typed as
-  `tpl3k set` types them; `--answer` wins over the file. No `--no-input` there:
+  `--set` the command `set` then, removed by #210): the new
+  layer's answers, written in the manifest before the first sync, read as
+  TOML (`8080` an integer, `true` a boolean), else as text; `--answer` wins over the file. No `--no-input` there:
   without a terminal nothing is asked already. No `--defaults`: a question
   with a default is never asked. An answer no question takes is kept, as
-  with `set`.
+  in the manifest.
 
 - `.tpl3k/project.lock` (written by the tool, committed) holds what the last sync
   applied: each layer with its answers (defaults included), each generated
@@ -433,6 +433,17 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `[[checks]]` refusal of an updated layer ends the sync with its error (the
   screen shows only the new questions, which may not be what it refuses);
   a new layer's reopens the screen on its tab.
+  To change answers, `upgrade` opens the screen on every layer it moves
+  (#210), also without a new release, as `copier update` does: every
+  question, filled in with what a sync gives it (the manifest's answer, else
+  the template's default, else the lock's); those the lock answered are
+  seen, the new ones not. What differs from the default or from the
+  manifest's answer goes to the manifest; a `[[checks]]` refusal reopens the
+  screen. `[shared]` answers stay out: a same question in two tabs would
+  write one value twice; they are changed in the manifest. `--no-input`
+  skips the screen. `set` was removed then: in a terminal, `upgrade`; in a
+  script, the manifest and `sync`. `sync` keeps the screen to the new
+  questions: it runs after a `git pull`, in CI, after `add` and `remove`.
   Without a terminal, or for a refused answer of a layer the screen did not
   show, the prompts stay inquire's. `init` keeps its manifest in
   memory until the questions are answered (#204, #198): a cancel, even at a
@@ -448,7 +459,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   too, marked `required`: `sync` asks it (not a table), or fails with
   `--no-input`.
   These comments stay with their layer: `add` writes
-  at the end of the manifest, `set` and a prompt put the answer in place of
+  at the end of the manifest, a prompt or the screen puts the answer in place of
   its comment, `remove` takes the layer's commented answers with it and
   leaves the other comments.
 - The lock pins it (`resolved_version`, `commit`): `sync` keeps the locked
@@ -642,18 +653,18 @@ A template is described by `.tpl3k/template.toml`, not YAML.
 
 ### tpl3k writes into the manifest (#4)
 
-`init`, `add` and `set` edit `.tpl3k/project.toml` themselves, with `toml_edit`.
+`init` and `add` edit `.tpl3k/project.toml` themselves, with `toml_edit`.
 
 - The human still owns the file: they edit it by hand and commit it.
 - An edit changes only the keys it targets: comments, order and formatting of
   everything else are kept, checked by a round-trip test.
 - Printing a block to paste was rejected: `add` asks the template's questions
   anyway, and copying answers by hand is error-prone.
-- `add`, `remove` and `set` (#72) edit the manifest, then sync, as `upgrade`
+- `add` and `remove` (#72) edit the manifest, then sync, as `upgrade`
   does. A sync that fails before writing anything (a bad answer, a
   collision) puts the manifest back; one stopped while writing, or at a
   prompt, leaves the edited manifest, and `tpl3k sync` finishes it. `remove` deletes the unchanged files through the sync.
-  `set`'s value is read as TOML (`true`, `3`, `["a"]`), else as text; a float
+  `--answer`'s value is read as TOML (`true`, `3`, `["a"]`), else as text; a float
   stays text, since no question takes one and `3.13` is a choice. No
   `--no-sync` until someone asks.
 

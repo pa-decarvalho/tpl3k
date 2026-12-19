@@ -78,8 +78,6 @@ enum Command {
     },
     /// Remove a layer, then sync: its unchanged files are deleted, the changed ones kept
     Remove { name: String },
-    /// Change an answer, then sync: <layer>.<key>=<value> or shared.<key>=<value>
-    Set { assignment: String },
     /// Bring the project in line with the manifest
     Sync {
         /// Show the plan, write nothing
@@ -97,12 +95,15 @@ enum Command {
     },
     /// List the layers that have a newer version
     Outdated,
-    /// Raise the version of a layer (all by default) in the manifest, then sync
+    /// Raise the version of a layer (all by default), change its answers in a terminal, then sync
     Upgrade {
         name: Option<String>,
         /// Beyond the manifest's version range
         #[arg(long)]
         latest: bool,
+        /// Never ask: a missing answer is an error
+        #[arg(long)]
+        no_input: bool,
     },
     /// Show what a sync would change
     Diff { path: Option<String> },
@@ -121,7 +122,7 @@ enum Command {
 /// The new layer's answers, written in the manifest before the first sync.
 #[derive(Args)]
 struct AnswerArgs {
-    /// An answer, <key>=<value> (repeatable); the value as in `tpl3k set`
+    /// An answer, <key>=<value> (repeatable); the value read as TOML (8080, true, ["a"]), else as text
     #[arg(long, short = 'a', value_name = "KEY=VALUE")]
     answer: Vec<String>,
     /// Answers from a TOML file, `key = value`; --answer wins over it
@@ -249,12 +250,16 @@ fn run(cli: Cli) -> Result<u8> {
             inspect::check(manifest, git, cli.format).map(|drift| if drift { 3 } else { 0 })
         }
         Command::Outdated => upgrade::outdated(manifest, git, cli.format).map(|()| 0),
-        Command::Upgrade { name, latest } => {
+        Command::Upgrade {
+            name,
+            latest,
+            no_input,
+        } => {
             let git = git::Git {
                 upgrade: true,
                 ..git
             };
-            upgrade::upgrade(manifest, git, name.as_deref(), latest).map(conflicts)
+            upgrade::upgrade(manifest, git, name.as_deref(), latest, no_input).map(conflicts)
         }
         Command::Add {
             src,
@@ -294,30 +299,6 @@ fn run(cli: Cli) -> Result<u8> {
             Ok(())
         })
         .map(conflicts),
-        Command::Set { assignment } => {
-            let (target, value) = assignment
-                .split_once('=')
-                .ok_or_else(|| miette!("expected <layer>.<key>=<value> or shared.<key>=<value>"))?;
-            let value = parse_value(value);
-            edit_then_sync(manifest, git, |m| {
-                // A layer's name may hold dots: the layers are matched first, then `shared.`.
-                let layer = m.manifest().layers.iter().enumerate().find_map(|(i, l)| {
-                    let key = target.strip_prefix(l.name())?.strip_prefix('.')?;
-                    Some((i, key))
-                });
-                match (layer, target.strip_prefix("shared.")) {
-                    (Some((index, key)), _) => m.set_answer(index, key, &value),
-                    (None, Some(key)) => m.set_shared(key, &value),
-                    (None, None) => {
-                        return Err(miette!(
-                            "no layer for {target:?}: <layer>.<key> or shared.<key>"
-                        ));
-                    }
-                }
-                Ok(())
-            })
-            .map(conflicts)
-        }
     }
 }
 

@@ -189,7 +189,8 @@ checked only then, not when it loads: try it with them. A `tpl3k` too old to
 know `[[checks]]` refuses the template.
 
 In a project, answers that must change together are changed in
-`.tpl3k/project.toml`, then `tpl3k sync`: `tpl3k set` changes one only.
+`.tpl3k/project.toml`, then `tpl3k sync`, or together in `tpl3k upgrade`'s
+screen.
 
 ## Several layers
 

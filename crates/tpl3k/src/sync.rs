@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
-use tpl3k_core::model::{Layer, Lock, LockLayer, ManifestFile, Question, Tree};
+use tpl3k_core::model::{Layer, Lock, LockLayer, ManifestFile, Question, QuestionType, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{Error, render, resolve};
 
@@ -271,6 +271,12 @@ pub fn prepare_from(
     // `sync --layer`: the other layers stay as locked, their commands wait.
     let synced = |layer: &Layer| only.is_none_or(|n| n == layer.name());
     let terminal = !no_input && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    // `upgrade` shows every question of the layers it moves, to change their answers.
+    let review = |index: usize| git.upgrade && !first[index];
+    // By layer: the screen's answers, kept when a template's checks refuse them, and the
+    // prompts', not asked again then.
+    let mut typed = vec![toml::Table::new(); layers.len()];
+    let mut kept: Vec<Vec<(String, toml::Value)>> = vec![Vec::new(); layers.len()];
     let pages: Vec<_> = layers
         .iter()
         .enumerate()
@@ -279,28 +285,46 @@ pub fn prepare_from(
             let (version, _, spec, _) = &sources[index];
             let mut given = shared.clone();
             given.extend(layer.answers.clone());
-            // A layer generated before: only its new questions, those its lock has no answer
-            // for (the screen leaves out a layer with none). The others are given what a sync
-            // gives them: the template's default, else the lock's answer.
+            // A layer generated before: the questions its lock has an answer for get what a
+            // sync gives them, the manifest's answer, else the template's default, else the
+            // lock's. Shown filled in (seen) by `upgrade`, else not: only the new ones are
+            // asked (the screen leaves out a layer with none).
             let locked = old.layers.iter().find(|l| l.name == layer.name());
             for (name, answer) in locked
                 .filter(|_| !first[index])
                 .map_or(&toml::Table::new(), |l| &l.answers)
             {
                 if let Some(q) = spec.questions.get(name)
-                    && !given.contains_key(name)
+                    && !shared.contains_key(name)
                 {
-                    given.insert(
-                        name.clone(),
-                        q.default.clone().unwrap_or_else(|| answer.clone()),
-                    );
+                    let current = given.get(name).or(q.default.as_ref()).unwrap_or(answer);
+                    // The screen never asks a table: it stays given, for the `when`s.
+                    if review(index) && q.kind != QuestionType::Table {
+                        typed[index].insert(name.clone(), current.clone());
+                    } else if !given.contains_key(name) {
+                        given.insert(name.clone(), current.clone());
+                    }
                 }
+            }
+            if review(index) {
+                // A manifest's answer to a question the lock has none for.
+                for (name, answer) in &layer.answers {
+                    let asked = spec.questions.get(name);
+                    if asked.is_some_and(|q| q.kind != QuestionType::Table)
+                        && !shared.contains_key(name)
+                    {
+                        typed[index].entry(name.clone()).or_insert(answer.clone());
+                    }
+                }
+                // ponytail: `[shared]` answers stay out, a same question in two tabs would
+                // write one value twice; changed in the manifest.
+                given.retain(|name, _| !typed[index].contains_key(name));
             }
             crate::ui::Page {
                 layer: index,
                 spec,
                 given,
-                new: !first[index],
+                new: !first[index] && !review(index),
                 template: match version {
                     Some(v) => format!("{} {v}", spec.template.name),
                     None => spec.template.name.clone(),
@@ -314,10 +338,6 @@ pub fn prepare_from(
         refused: None,
         folder: new_project.then(|| root.display().to_string()),
     };
-    // By layer: the screen's answers, kept when a template's checks refuse them, and the
-    // prompts', not asked again then.
-    let mut typed = vec![toml::Table::new(); layers.len()];
-    let mut kept: Vec<Vec<(String, toml::Value)>> = vec![Vec::new(); layers.len()];
     let (rendered, before, mut after, hooks, messages) = 'screen: loop {
         if !pages.is_empty() {
             let given: Vec<_> = pages.iter().map(|p| typed[p.layer].clone()).collect();
@@ -343,10 +363,10 @@ pub fn prepare_from(
             let (version, commit, spec, files) = &sources[index];
             let (first, synced) = (first[index], synced(layer));
             let shown = pages.iter().position(|p| p.layer == index);
-            // Reopened on a refusal: a new layer's tab with answers. An updated layer shows only
-            // its new questions, which may not be what the check refuses: its error ends the
-            // sync, as without a screen.
-            let page = shown.filter(|_| first && !typed[index].is_empty());
+            // Reopened on a refusal: a tab with every question and answers. A sync's updated
+            // layer shows only its new questions, which may not be what the check refuses: its
+            // error ends the sync, as without a screen.
+            let page = shown.filter(|_| (first || review(index)) && !typed[index].is_empty());
             let answers = loop {
                 let mut given = layer.answers.clone();
                 given.extend(kept[index].clone());
@@ -396,9 +416,14 @@ pub fn prepare_from(
             };
             let mut asked = kept[index].clone();
             if shown.is_some() {
-                let changed = typed[index]
-                    .iter()
-                    .filter(|(name, value)| spec.questions[*name].default.as_ref() != Some(*value));
+                // Not the manifest's own answer (its comment stays); one put back to its default
+                // is written, else the manifest's answer would win.
+                let changed = typed[index].iter().filter(|(name, value)| {
+                    let manifest = layer.answers.get(*name);
+                    manifest != Some(*value)
+                        && (spec.questions[*name].default.as_ref() != Some(*value)
+                            || manifest.is_some())
+                });
                 asked.extend(changed.map(|(name, value)| (name.clone(), value.clone())));
             }
             let (tree, exports) = render::render(spec, files, &answers, &exported)?;

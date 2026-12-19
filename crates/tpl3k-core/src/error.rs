@@ -94,7 +94,7 @@ pub enum Error {
         code(tpl3k::answer::refused),
         help(
             "change them in .tpl3k/project.toml, then run the command again (`tpl3k sync` after \
-             `init` or `set`)"
+             `init`)"
         )
     )]
     RefusedAnswers {

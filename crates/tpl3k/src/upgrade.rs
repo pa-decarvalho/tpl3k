@@ -84,7 +84,13 @@ pub fn outdated(manifest_path: &Path, git: Git, format: Format) -> Result<()> {
 /// or with `latest` to the newest release, written in the manifest; then syncs it (every
 /// layer without `name`). Returns
 /// whether conflicts were written.
-pub fn upgrade(manifest_path: &Path, git: Git, name: Option<&str>, latest: bool) -> Result<bool> {
+pub fn upgrade(
+    manifest_path: &Path,
+    git: Git,
+    name: Option<&str>,
+    latest: bool,
+    no_input: bool,
+) -> Result<bool> {
     let mut manifest = read_manifest(manifest_path)?;
     if let Some(name) = name
         && !manifest.manifest().layers.iter().any(|l| l.name() == name)
@@ -125,7 +131,7 @@ pub fn upgrade(manifest_path: &Path, git: Git, name: Option<&str>, latest: bool)
             write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
         }
     }
-    let synced = sync::sync(manifest_path, false, false, git, None, name);
+    let synced = sync::sync(manifest_path, false, no_input, git, None, name);
     // A failed sync puts the manifest back, in line with the lock; not once it changed the
     // project: then `tpl3k sync` finishes.
     let changed = sync::CHANGED.load(std::sync::atomic::Ordering::Relaxed);
