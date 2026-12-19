@@ -69,19 +69,19 @@ impl Prepared {
         let text = self.plan.lock.to_string();
         self.old_text.as_deref() != Some(text.as_str()) && !(self.old_text.is_none() && empty)
     }
-    /// The answers given at the prompts, by layer index.
+    /// The answers given at the prompts or in the screen, by layer index; not those put back
+    /// to their default, removed from the manifest.
     pub fn asked(&self) -> impl Iterator<Item = (usize, &String, &toml::Value)> {
         let layers = self.rendered.iter().enumerate();
         layers.flat_map(|(i, (_, asked))| {
-            asked
-                .iter()
-                .filter_map(move |(n, v)| v.as_ref().map(|v| (i, n, v)))
+            let set = asked.iter().filter(|(_, _, removed)| !removed);
+            set.map(move |(n, v, _)| (i, n, v))
         })
     }
 }
 
-/// A layer's answers for the manifest: `None` removes one.
-type Asked = Vec<(String, Option<toml::Value>)>;
+/// A layer's answers for the manifest; `true`: one put back to its default, removed.
+type Asked = Vec<(String, toml::Value, bool)>;
 
 /// The manifest and the lock, from the project's root.
 pub const MANIFEST: &str = ".tpl3k/project.toml";
@@ -421,10 +421,10 @@ pub fn prepare_from(
                     }
                 }
             };
-            // `None`: the manifest's answer removed, put back to its default.
+            // `true`: put back to its default, the manifest's answer removed.
             let mut asked: Vec<_> = kept[index]
                 .iter()
-                .map(|(name, value)| (name.clone(), Some(value.clone())))
+                .map(|(name, value)| (name.clone(), value.clone(), false))
                 .collect();
             if shown.is_some() {
                 // Not the manifest's own answer (its comment stays); one put back to its default
@@ -433,7 +433,7 @@ pub fn prepare_from(
                     let manifest = layer.answers.get(name);
                     let default = spec.questions[name].default.as_ref() == Some(value);
                     if manifest != Some(value) && !(default && manifest.is_none()) {
-                        asked.push((name.clone(), (!default).then(|| value.clone())));
+                        asked.push((name.clone(), value.clone(), default));
                     }
                 }
             }
@@ -768,10 +768,10 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
     if prepared.rendered.iter().any(|(_, asked)| !asked.is_empty()) {
         for (index, (_, asked)) in prepared.rendered.iter().enumerate() {
-            for (name, value) in asked {
-                match value {
-                    Some(value) => prepared.manifest.set_answer(index, name, value),
-                    None => prepared.manifest.remove_answer(index, name),
+            for (name, value, removed) in asked {
+                match removed {
+                    false => prepared.manifest.set_answer(index, name, value),
+                    true => prepared.manifest.remove_answer(index, name, value),
                 }
             }
         }

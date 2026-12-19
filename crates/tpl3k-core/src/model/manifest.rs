@@ -162,7 +162,24 @@ impl ManifestFile {
     }
 
     /// Removes an answer of the layer at `index`, the rest untouched: its default applies.
-    pub fn remove_answer(&mut self, index: usize, key: &str) {
+    /// Its line becomes its commented question again, `# key = default`: the comments above
+    /// it stay where they are.
+    pub fn remove_answer(&mut self, index: usize, key: &str, default: &toml::Value) {
+        let text = self.doc.to_string();
+        if let Some((start, end)) = answer_line(&text, index, key) {
+            let name = toml_edit::Key::new(key);
+            let commented = format!(
+                "{}# {name} = {}{}",
+                &text[..start],
+                one_line(default),
+                &text[end..]
+            );
+            if let Ok(edited) = Self::parse(&commented) {
+                *self = edited;
+                return;
+            }
+        }
+        // An inline layer has no place for a comment.
         let (layer, _) = self.layer_mut(index);
         if let Some(answers) = layer
             .get_mut("answers")
@@ -423,6 +440,19 @@ fn blocks(text: &str) -> Vec<(usize, Option<usize>)> {
 }
 
 /// A value on one line, so that one `#` comments it out.
+/// Where the line of a layer's answer is in `text`, from its start to its end (its comment
+/// too), without the line break; `None` for an inline layer.
+fn answer_line(text: &str, index: usize, key: &str) -> Option<(usize, usize)> {
+    let doc = toml_edit::Document::parse(text).ok()?;
+    let layer = doc.get("layers")?.as_array_of_tables()?.get(index)?;
+    let answers = layer.get("answers")?.as_table()?;
+    let (name, value) = answers.get_key_value(key)?;
+    let start = text[..name.span()?.start].rfind('\n').map_or(0, |i| i + 1);
+    let after = value.span()?.end;
+    let end = text[after..].find('\n').map_or(text.len(), |i| after + i);
+    Some((start, end))
+}
+
 fn one_line(value: &toml::Value) -> String {
     match value {
         toml::Value::String(s) if s.contains('\n') => {
@@ -653,8 +683,11 @@ default = { x = 1 }
         assert_eq!(m.to_string(), expected);
         m.set_answer(1, "other", &value);
         assert_eq!(m.manifest().layers[1].answers.len(), 2);
-        m.remove_answer(1, "other");
-        assert_eq!(m.to_string(), expected);
+        // Removed: its commented question again, the comments above it kept.
+        m.remove_answer(1, "other", &value);
+        m.remove_answer(1, "ci", &toml::Value::from(""));
+        let back = expected.replace("ci = \"none\"\n", "# ci = \"\"\n# other = \"none\"\n");
+        assert_eq!(m.to_string(), back);
 
         // Removing a layer takes its questions, and nothing of the others.
         for set in [false, true] {
