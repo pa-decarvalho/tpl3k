@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
-use tpl3k_core::model::{Layer, Lock, LockLayer, ManifestFile, Question, Tree};
+use tpl3k_core::model::{Layer, Lock, LockLayer, ManifestFile, Question, QuestionType, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{Error, render, resolve};
 
@@ -298,7 +298,8 @@ pub fn prepare_from(
                     && !shared.contains_key(name)
                 {
                     let current = given.get(name).or(q.default.as_ref()).unwrap_or(answer);
-                    if review(index) {
+                    // The screen never asks a table: it stays given, for the `when`s.
+                    if review(index) && q.kind != QuestionType::Table {
                         typed[index].insert(name.clone(), current.clone());
                     } else if !given.contains_key(name) {
                         given.insert(name.clone(), current.clone());
@@ -308,13 +309,16 @@ pub fn prepare_from(
             if review(index) {
                 // A manifest's answer to a question the lock has none for.
                 for (name, answer) in &layer.answers {
-                    if spec.questions.contains_key(name) && !shared.contains_key(name) {
+                    let asked = spec.questions.get(name);
+                    if asked.is_some_and(|q| q.kind != QuestionType::Table)
+                        && !shared.contains_key(name)
+                    {
                         typed[index].entry(name.clone()).or_insert(answer.clone());
                     }
                 }
                 // ponytail: `[shared]` answers stay out, a same question in two tabs would
                 // write one value twice; changed in the manifest.
-                given = shared.clone();
+                given.retain(|name, _| !typed[index].contains_key(name));
             }
             crate::ui::Page {
                 layer: index,
@@ -412,10 +416,13 @@ pub fn prepare_from(
             };
             let mut asked = kept[index].clone();
             if shown.is_some() {
-                // Also one put back to its default: the manifest's answer would win.
+                // Not the manifest's own answer (its comment stays); one put back to its default
+                // is written, else the manifest's answer would win.
                 let changed = typed[index].iter().filter(|(name, value)| {
-                    spec.questions[*name].default.as_ref() != Some(*value)
-                        || layer.answers.get(*name).is_some_and(|a| a != *value)
+                    let manifest = layer.answers.get(*name);
+                    manifest != Some(*value)
+                        && (spec.questions[*name].default.as_ref() != Some(*value)
+                            || manifest.is_some())
                 });
                 asked.extend(changed.map(|(name, value)| (name.clone(), value.clone())));
             }

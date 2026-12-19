@@ -285,7 +285,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `init` and `add` take `--answer <key>=<value>` (`-a`, repeatable) and
   `--answers-file <toml>` (#167), Copier's `--data` and `--data-file` named
   after what they hold, the answers (`--var` would mean `[variables]`,
-  `--set` a command `set`): the new
+  `--set` the command `set` then, removed by #210): the new
   layer's answers, written in the manifest before the first sync, read as
   TOML (`8080` an integer, `true` a boolean), else as text; `--answer` wins over the file. No `--no-input` there:
   without a terminal nothing is asked already. No `--defaults`: a question

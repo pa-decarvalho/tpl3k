@@ -93,7 +93,7 @@ fn refused_answers_write_nothing() {
     };
     run(&["init", "t"], 0);
     let read = |f: &str| std::fs::read_to_string(dir.path().join("p").join(f)).unwrap();
-    let before = read("a.txt");
+    let before = (read("a.txt"), read(".tpl3k/project.lock"));
     let manifest = dir.path().join("p/.tpl3k/project.toml");
     std::fs::write(
         &manifest,
@@ -102,7 +102,7 @@ fn refused_answers_write_nothing() {
     .unwrap();
     let err = run(&["sync"], 1);
     assert!(err.contains("- not no"), "{err}");
-    assert_eq!(read("a.txt"), before);
+    assert_eq!((read("a.txt"), read(".tpl3k/project.lock")), before);
 }
 
 #[test]

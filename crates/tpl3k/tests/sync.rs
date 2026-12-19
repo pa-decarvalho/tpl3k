@@ -228,8 +228,13 @@ fn add_and_remove() {
     assert_eq!(read(d, "ci.txt"), "test\n");
     assert!(read(d, ".tpl3k/project.toml").contains("src = \"ci\""));
 
+    // An answer changed in the manifest, then sync.
+    let manifest = read(d, ".tpl3k/project.toml") + "\n[layers.answers]\nstage = \"deploy\"\n";
+    fs::write(d.join(".tpl3k/project.toml"), &manifest).unwrap();
+    tpl3k(d, &["sync"]);
+    assert_eq!(read(d, "ci.txt"), "deploy\n");
+
     // Refused: the manifest is left as it was.
-    let manifest = read(d, ".tpl3k/project.toml");
     tpl3k_code(d, &["add", "ci"], 1);
     assert_eq!(read(d, ".tpl3k/project.toml"), manifest);
 

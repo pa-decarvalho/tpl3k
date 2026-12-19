@@ -101,7 +101,7 @@ conflict is open.
 | `status` | Each generated file: unchanged, changed, deleted or in conflict |
 | `resolve <path>` | Mark a conflict as resolved |
 | `outdated` | List the templates that have a newer version |
-| `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it); in a terminal, change the answers in the questions' screen; then sync |
+| `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it); in a terminal, change the answers in the questions' screen (`--no-input`: not); then sync |
 | `check` | Fail (exit 3) on drift or an open conflict, for CI |
 | `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
 | `completions <shell>` | Print the completion script of a shell |
