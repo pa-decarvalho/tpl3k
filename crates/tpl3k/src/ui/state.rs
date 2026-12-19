@@ -46,6 +46,76 @@ pub enum Outcome {
     Cancel,
 }
 
+/// The forms of the layers asked, one per tab; the one shown.
+pub struct Screen<'a> {
+    /// The page each form comes from (`ui::Page`), and the form.
+    pub forms: Vec<(usize, Form<'a>)>,
+    pub tab: usize,
+    /// Where the last drawing put each form's tab.
+    pub tabs: Vec<Rect>,
+}
+
+impl<'a> Screen<'a> {
+    /// The forms with a row to show; `current`: the page shown first.
+    pub fn new(forms: Vec<Form<'a>>, current: usize) -> Self {
+        let forms: Vec<_> = forms
+            .into_iter()
+            .enumerate()
+            .filter(|(_, form)| !form.visible().is_empty())
+            .collect();
+        let tab = forms.iter().position(|(page, _)| *page >= current);
+        Self {
+            tab: tab.unwrap_or(0),
+            tabs: Vec::new(),
+            forms,
+        }
+    }
+
+    pub fn form(&mut self) -> &mut Form<'a> {
+        &mut self.forms[self.tab].1
+    }
+
+    pub fn key(&mut self, key: KeyEvent) -> Outcome {
+        let browse = self.form().mode == Mode::Browse;
+        match key.code {
+            KeyCode::Char('[') if browse => self.tab = self.tab.saturating_sub(1),
+            KeyCode::Char(']') if browse => self.tab = (self.tab + 1).min(self.forms.len() - 1),
+            _ => {
+                let outcome = self.form().key(key);
+                return self.generate(outcome);
+            }
+        }
+        Outcome::Open
+    }
+
+    pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
+        let at = Position::new(event.column, event.row);
+        let click = event.kind == MouseEventKind::Down(MouseButton::Left);
+        match self.tabs.iter().position(|tab| tab.contains(at)) {
+            Some(tab) if click && self.form().mode == Mode::Browse => self.tab = tab,
+            _ => {
+                let outcome = self.form().mouse(event);
+                return self.generate(outcome);
+            }
+        }
+        Outcome::Open
+    }
+
+    /// Generate from a tab: when every tab's answers pass, else the first refused is shown.
+    fn generate(&mut self, outcome: Outcome) -> Outcome {
+        if outcome != Outcome::Generate {
+            return outcome;
+        }
+        for tab in 0..self.forms.len() {
+            if self.forms[tab].1.generate() == Outcome::Open {
+                self.tab = tab;
+                return Outcome::Open;
+            }
+        }
+        Outcome::Generate
+    }
+}
+
 /// Where the last drawing put what a click can hit.
 #[derive(Default)]
 pub struct Hits {

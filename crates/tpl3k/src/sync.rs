@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
-use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Question, Tree};
+use tpl3k_core::model::{Layer, Lock, LockLayer, ManifestFile, Question, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{Error, render, resolve};
 
@@ -223,13 +223,10 @@ pub fn prepare_from(
     {
         bail!("no layer named {name:?} in {}", manifest_path.display());
     }
-    // Every layer is rendered, even with `only`: a collision with another one is found.
-    let mut rendered = Vec::new();
-    let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
-    let mut messages = Vec::new();
-    // The exports of the layers rendered so far, by name.
-    let mut exported = toml::Table::new();
-    for (index, layer) in layers.iter().enumerate() {
+    // Every template is read first: one screen asks the questions of every layer generated for
+    // the first time.
+    let mut sources = Vec::new();
+    for layer in layers {
         let locked = old.layers.iter().find(|l| l.name == layer.name());
         // `upgrade <name>` moves that layer only.
         let upgrade = git.upgrade && only.is_none_or(|n| n == layer.name());
@@ -260,153 +257,188 @@ pub fn prepare_from(
                 template::read(&local_source(&root, &layer.src))?,
             )
         };
-        // `sync --layer`: the other layers stay as locked, their commands wait.
-        let synced = only.is_none_or(|n| n == layer.name());
-        // A layer generated for the first time asks every question, as `init` and `add` do.
-        let first = locked.is_none_or(|l| l.src != layer.src);
-        let mut asked = Vec::new();
-        let shared = &manifest.manifest().shared;
-        // In a terminal, every question of a layer's first generation is in one screen.
-        let screen = first
-            && synced
-            && !no_input
-            && std::io::stdin().is_terminal()
-            && std::io::stdout().is_terminal();
-        let mut known = shared.clone();
-        known.extend(layer.answers.clone());
-        let mut at = crate::ui::Context {
-            layers: layers.iter().map(|l| l.name()).collect(),
-            current: index,
-            template: match &version {
-                Some(v) => format!("{} {v}", spec.template.name),
-                None => spec.template.name.clone(),
-            },
-            refused: None,
-            folder: new_project.then(|| folder.as_ref().unwrap_or(&root).display().to_string()),
-        };
-        // The screen's answers, kept when the template's checks refuse them.
-        let mut typed = toml::Table::new();
-        let answers = loop {
-            let mut given = layer.answers.clone();
-            if screen {
-                let Some(filled) = crate::ui::ask(&spec, &known, &typed, &at).into_diagnostic()?
-                else {
-                    return Err(Cancelled.into());
-                };
-                if let Some(chosen) = filled.folder.map(PathBuf::from) {
-                    at.folder = Some(chosen.display().to_string());
-                    *folder = Some(chosen).filter(|f| *f != root);
+        sources.push((version, commit, spec, files));
+    }
+    let shared = &manifest.manifest().shared;
+    // A layer generated for the first time asks every question, as `init` and `add` do.
+    let first: Vec<bool> = layers
+        .iter()
+        .map(|layer| {
+            let locked = old.layers.iter().find(|l| l.name == layer.name());
+            locked.is_none_or(|l| l.src != layer.src)
+        })
+        .collect();
+    // `sync --layer`: the other layers stay as locked, their commands wait.
+    let synced = |layer: &Layer| only.is_none_or(|n| n == layer.name());
+    let terminal = !no_input && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let pages: Vec<_> = layers
+        .iter()
+        .enumerate()
+        .filter(|&(index, layer)| terminal && first[index] && synced(layer))
+        .map(|(index, layer)| {
+            let (version, _, spec, _) = &sources[index];
+            let mut given = shared.clone();
+            given.extend(layer.answers.clone());
+            crate::ui::Page {
+                layer: index,
+                spec,
+                given,
+                template: match version {
+                    Some(v) => format!("{} {v}", spec.template.name),
+                    None => spec.template.name.clone(),
+                },
+            }
+        })
+        .collect();
+    let mut at = crate::ui::Context {
+        layers: layers.iter().map(|l| l.name()).collect(),
+        current: 0,
+        refused: None,
+        folder: new_project.then(|| root.display().to_string()),
+    };
+    // By layer: the screen's answers, kept when a template's checks refuse them, and the
+    // prompts', not asked again then.
+    let mut typed = vec![toml::Table::new(); layers.len()];
+    let mut kept: Vec<Vec<(String, toml::Value)>> = vec![Vec::new(); layers.len()];
+    let (rendered, before, mut after, hooks, messages) = 'screen: loop {
+        if !pages.is_empty() {
+            let given: Vec<_> = pages.iter().map(|p| typed[p.layer].clone()).collect();
+            let Some(filled) = crate::ui::ask(&pages, &given, &at).into_diagnostic()? else {
+                return Err(Cancelled.into());
+            };
+            if let Some(chosen) = filled.folder.map(PathBuf::from) {
+                at.folder = Some(chosen.display().to_string());
+                *folder = Some(chosen).filter(|f| *f != root);
+            }
+            for (page, answers) in pages.iter().zip(filled.answers) {
+                typed[page.layer] = answers;
+            }
+        }
+        // Every layer is rendered, even with `only`: a collision with another one is found.
+        let mut rendered = Vec::new();
+        let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
+        let mut messages = Vec::new();
+        // The exports of the layers rendered so far, by name.
+        let mut exported = toml::Table::new();
+        for (index, layer) in layers.iter().enumerate() {
+            let locked = old.layers.iter().find(|l| l.name == layer.name());
+            let (version, commit, spec, files) = &sources[index];
+            let (first, synced) = (first[index], synced(layer));
+            let page = pages.iter().position(|p| p.layer == index);
+            let answers = loop {
+                let mut given = layer.answers.clone();
+                given.extend(kept[index].clone());
+                if page.is_some() {
+                    given.extend(typed[index].clone());
                 }
-                let filled = filled.answers;
-                for (name, value) in &filled {
-                    if spec.questions[name].default.as_ref() != Some(value) {
-                        asked.push((name.clone(), value.clone()));
+                let mut prompted = Vec::new();
+                let ask = |name: &str, q: &Question| {
+                    let value = if no_input {
+                        None
+                    } else {
+                        template::ask(name, q)
+                    };
+                    // The default kept goes not to the manifest: the project follows the template's.
+                    if let Some(v) = value.as_ref().filter(|v| q.default.as_ref() != Some(*v)) {
+                        prompted.push((name.to_owned(), v.clone()));
+                    }
+                    value
+                };
+                let ask_defaults = first && synced && page.is_none();
+                let answers = resolve::resolve_answers(spec, &given, shared, ask_defaults, ask);
+                // Ctrl-C at a prompt: a question without default is then missing too.
+                if template::INTERRUPTED.load(Ordering::Relaxed) {
+                    return Err(Cancelled.into());
+                }
+                let answers = answers?;
+                match render::check_answers(spec, &answers, &exported) {
+                    // What was typed is not lost with the command: asked again, on its tab.
+                    Err(Error::RefusedAnswers { reasons, .. }) if page.is_some() => {
+                        at.refused = Some(reasons.join(" · "));
+                        at.current = page.unwrap_or(0);
+                        continue 'screen;
+                    }
+                    Err(e @ Error::RefusedAnswers { .. }) if !prompted.is_empty() => {
+                        eprintln!("{:?}", miette::Report::from(e));
+                    }
+                    checked => {
+                        checked?;
+                        kept[index].extend(prompted);
+                        break answers;
                     }
                 }
-                given.extend(filled.clone());
-                typed = filled;
-            }
-            let mut prompted = false;
-            let ask = |name: &str, q: &Question| {
-                let value = if no_input {
-                    None
-                } else {
-                    template::ask(name, q)
-                };
-                prompted |= value.is_some();
-                // The default kept goes not to the manifest: the project follows the template's.
-                if let Some(v) = value.as_ref().filter(|v| q.default.as_ref() != Some(*v)) {
-                    asked.push((name.to_owned(), v.clone()));
-                }
-                value
             };
-            let ask_defaults = first && synced && !screen;
-            let answers = resolve::resolve_answers(&spec, &given, shared, ask_defaults, ask);
-            // Ctrl-C at a prompt: a question without default is then missing too.
-            if template::INTERRUPTED.load(Ordering::Relaxed) {
-                return Err(Cancelled.into());
+            let mut asked = kept[index].clone();
+            if page.is_some() {
+                let changed = typed[index]
+                    .iter()
+                    .filter(|(name, value)| spec.questions[*name].default.as_ref() != Some(*value));
+                asked.extend(changed.map(|(name, value)| (name.clone(), value.clone())));
             }
-            let answers = answers?;
-            match render::check_answers(&spec, &answers, &exported) {
-                // What was typed is not lost with the command: asked again.
-                Err(Error::RefusedAnswers { reasons, .. }) if screen => {
-                    at.refused = Some(reasons.join(" · "));
-                    asked.clear();
-                }
-                Err(e @ Error::RefusedAnswers { .. }) if prompted => {
-                    eprintln!("{:?}", miette::Report::from(e));
-                    asked.clear();
-                }
-                checked => {
-                    checked?;
-                    break answers;
+            let (tree, exports) = render::render(spec, files, &answers, &exported)?;
+            let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
+                layer: layer.name().to_owned(),
+                src: layer.src.clone(),
+                what,
+                command: command.clone(),
+                env,
+            };
+            if let Some(l) = locked.filter(|l| synced && l.src == layer.src) {
+                let (from, to) = (l.resolved_version.as_deref(), version.as_deref());
+                let env = vec![
+                    ("TPL3K_VERSION_FROM", from.unwrap_or_default().to_owned()),
+                    ("TPL3K_VERSION_TO", to.unwrap_or_default().to_owned()),
+                ];
+                for step in render::migrations(spec, from, to, &answers, &exported)? {
+                    let what = |stage| format!("migration {}, {stage}", step.version);
+                    before.extend(
+                        step.before
+                            .iter()
+                            .map(|c| command(what("before"), c, env.clone())),
+                    );
+                    after.extend(
+                        step.after
+                            .iter()
+                            .map(|c| command(what("after"), c, env.clone())),
+                    );
                 }
             }
-        };
-        let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
-        let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
-            layer: layer.name().to_owned(),
-            src: layer.src.clone(),
-            what,
-            command: command.clone(),
-            env,
-        };
-        if let Some(l) = locked.filter(|l| synced && l.src == layer.src) {
-            let (from, to) = (l.resolved_version.as_deref(), version.as_deref());
-            let env = vec![
-                ("TPL3K_VERSION_FROM", from.unwrap_or_default().to_owned()),
-                ("TPL3K_VERSION_TO", to.unwrap_or_default().to_owned()),
-            ];
-            for step in render::migrations(&spec, from, to, &answers, &exported)? {
-                let what = |stage| format!("migration {}, {stage}", step.version);
-                before.extend(
-                    step.before
-                        .iter()
-                        .map(|c| command(what("before"), c, env.clone())),
-                );
-                after.extend(
-                    step.after
-                        .iter()
-                        .map(|c| command(what("after"), c, env.clone())),
-                );
+            if synced {
+                let env = vec![
+                    ("TPL3K_LAYER", layer.name().to_owned()),
+                    ("TPL3K_FIRST", first.to_string()),
+                ];
+                let upgraded = locked.is_some_and(|l| l.commit != *commit);
+                // Only a sync prints them: `diff` and `check` do not fail on one.
+                if run {
+                    messages.extend(render::message(spec, &answers, &exported, first, upgraded)?);
+                }
+                let commands = render::hooks(spec, &answers, &exported, first)?;
+                let runs: Vec<_> = commands
+                    .iter()
+                    .map(|c| command("hook".into(), c, env.clone()))
+                    .collect();
+                hooks.push((layer.name().to_owned(), first, runs));
             }
+            // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
+            // are rendered with what the lock says.
+            let given = match (only, locked) {
+                (Some(n), Some(l)) if n != layer.name() => l.exports.clone(),
+                _ => exports.clone(),
+            };
+            exported.insert(layer.name().to_owned(), given.into());
+            let lock_layer = LockLayer {
+                name: layer.name().to_owned(),
+                src: layer.src.clone(),
+                resolved_version: version.clone(),
+                commit: commit.clone(),
+                answers,
+                exports,
+            };
+            rendered.push((spec, tree, lock_layer, asked, files));
         }
-        if synced {
-            let env = vec![
-                ("TPL3K_LAYER", layer.name().to_owned()),
-                ("TPL3K_FIRST", first.to_string()),
-            ];
-            let upgraded = locked.is_some_and(|l| l.commit != commit);
-            // Only a sync prints them: `diff` and `check` do not fail on one.
-            if run {
-                messages.extend(render::message(
-                    &spec, &answers, &exported, first, upgraded,
-                )?);
-            }
-            let commands = render::hooks(&spec, &answers, &exported, first)?;
-            let runs: Vec<_> = commands
-                .iter()
-                .map(|c| command("hook".into(), c, env.clone()))
-                .collect();
-            hooks.push((layer.name().to_owned(), first, runs));
-        }
-        // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
-        // are rendered with what the lock says.
-        let given = match (only, locked) {
-            (Some(n), Some(l)) if n != layer.name() => l.exports.clone(),
-            _ => exports.clone(),
-        };
-        exported.insert(layer.name().to_owned(), given.into());
-        let lock_layer = LockLayer {
-            name: layer.name().to_owned(),
-            src: layer.src.clone(),
-            resolved_version: version,
-            commit,
-            answers,
-            exports,
-        };
-        rendered.push((spec, tree, lock_layer, asked, files));
-    }
+        break (rendered, before, after, hooks, messages);
+    };
 
     let targets: Vec<_> = rendered
         .iter()
