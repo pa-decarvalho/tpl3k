@@ -309,14 +309,10 @@ fn base_python_and_ci() {
         tag(layer, "1.0.0");
     }
 
-    // The name first: README.md is create-only.
-    tpl3k(app, &["init"], 0);
-    let manifest = app.join(".tpl3k/project.toml");
-    let text = read(app, ".tpl3k/project.toml") + "project_name = \"web-shop\"\n";
-    fs::write(&manifest, text).unwrap();
-    tpl3k(app, &["add", "git+../base"], 0);
-    tpl3k(app, &["add", "git+../python"], 0);
-    tpl3k(app, &["add", "git+../ci"], 0);
+    // The three at once, the name in [shared].
+    let layers = ["git+../base", "git+../python", "git+../ci"];
+    let args = [&["init"][..], &layers, &["-a", "project_name=web-shop"]].concat();
+    tpl3k(app, &args, 0);
     assert!(read(app, "README.md").starts_with("# Web Shop\n"));
     assert_eq!(tpl3k(app, &["sync"], 0), "Up to date.\n");
 

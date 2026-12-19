@@ -357,6 +357,20 @@ impl ManifestFile {
         *self = Self::parse(&out).expect("whole blocks were removed");
     }
 
+    /// Sets a value of `[shared]`, the rest untouched.
+    pub fn set_shared(&mut self, key: &str, value: &toml::Value) {
+        if self.doc.get("shared").is_none() {
+            self.append("\n[shared]\n").expect("no shared yet");
+        }
+        let edited: toml_edit::Value = value.to_string().parse().expect("a TOML value");
+        let shared = &mut self.doc["shared"];
+        shared
+            .as_table_like_mut()
+            .expect("[shared] is a table")
+            .insert(key, toml_edit::value(edited));
+        self.manifest.shared.insert(key.to_owned(), value.clone());
+    }
+
     /// The layer's table: `[[layers]]`, or an inline `layers = [{ ... }]` (`true`), whose
     /// new keys must stay inline.
     fn layer_mut(&mut self, index: usize) -> (&mut dyn toml_edit::TableLike, bool) {
@@ -729,8 +743,12 @@ default = { x = 1 }
         let text = "# mine\n[shared]\nx = 1 # kept\n\n[[layers]]\nsrc = \"../a\"\n";
         let mut m = ManifestFile::parse(text).unwrap();
         m.add_layer("../b", Some("bee"), Some("^1")).unwrap();
+        m.set_shared("y", &toml::Value::from("z"));
         let out = m.to_string();
-        assert!(out.starts_with("# mine\n[shared]\nx = 1 # kept\n"), "{out}");
+        assert!(
+            out.starts_with("# mine\n[shared]\nx = 1 # kept\ny = \"z\"\n"),
+            "{out}"
+        );
         assert!(
             out.ends_with("[[layers]]\nsrc = \"../b\"\nname = \"bee\"\nversion = \"^1\"\n"),
             "{out}"

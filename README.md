@@ -93,7 +93,7 @@ conflict is open.
 
 | Command | What it does |
 | --- | --- |
-| `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync |
+| `init [<src>...]` | Create `.tpl3k/project.toml`; with templates (the layers, in order), ask their questions, then sync |
 | `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--layer <name>` |
 | `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync |
 | `remove <name>` | Remove a layer, then sync: its unchanged files are deleted, the changed ones kept |

@@ -7,16 +7,15 @@ its own releases. Their sources:
 run by tpl3k's own tests.
 
 ```console
-$ tpl3k init --project web-shop
-$ cd web-shop
-$ echo 'project_name = "web-shop"' >> .tpl3k/project.toml   # under [shared]
-$ tpl3k add https://gitlab.example.com/templates/base
-$ tpl3k add https://gitlab.example.com/templates/python
-$ tpl3k add https://gitlab.example.com/templates/ci
+$ tpl3k init https://gitlab.example.com/templates/base \
+    https://gitlab.example.com/templates/python \
+    https://gitlab.example.com/templates/ci \
+    --project web-shop -a project_name=web-shop
 ```
 
-The name is set first: the templates have a default for it, so `add` does
-not ask, and `README.md` is written only once. The manifest:
+The three are asked in one screen, a tab each, and generated together. The
+name, without a prefix, goes to `[shared]`: every template that asks it sees
+it. `tpl3k add` adds a template later. The manifest:
 
 ```toml
 # .tpl3k/project.toml
