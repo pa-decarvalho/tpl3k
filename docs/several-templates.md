@@ -7,7 +7,8 @@ its own releases. Their sources:
 run by tpl3k's own tests. Two templates to try for real:
 [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example) and
 [tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci),
-made to go on top of it.
+made to go on top of it (it reads the example's layer under its default name,
+`tpl3k-template-example`).
 
 ```console
 $ tpl3k init https://gitlab.example.com/templates/base \

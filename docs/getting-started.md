@@ -132,7 +132,7 @@ An `--answer` wins over the file: here `use_click` is `false`. The answers go in
 if written there. Without a terminal tpl3k asks nothing: a question left
 without an answer or a default is an error.
 
-`init` takes several templates too, the layers in that order, asked in one
+Since tpl3k 0.16, `init` takes several templates too, the layers in that order, asked in one
 screen (a tab each). An answer without a prefix then goes to `[shared]`, seen
 by every template that asks it; `-a <layer>.<key>=<value>`, or a table named
 as the layer in the file, is that layer's only. With
