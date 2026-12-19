@@ -354,12 +354,16 @@ pub fn prepare_from(
                 match render::check_answers(spec, &answers, &exported) {
                     // What was typed is not lost with the command: asked again, on its tab.
                     Err(Error::RefusedAnswers { reasons, .. }) if page.is_some() => {
-                        at.refused = Some(reasons.join(" · "));
+                        at.refused = Some(format!("{}: {}", layer.name(), reasons.join(" · ")));
                         at.current = page.unwrap_or(0);
                         continue 'screen;
                     }
-                    Err(e @ Error::RefusedAnswers { .. }) if !prompted.is_empty() => {
+                    // Kept from a pass before the screen reopened: asked again too.
+                    Err(e @ Error::RefusedAnswers { .. })
+                        if !prompted.is_empty() || !kept[index].is_empty() =>
+                    {
                         eprintln!("{:?}", miette::Report::from(e));
+                        kept[index].clear();
                     }
                     checked => {
                         checked?;
