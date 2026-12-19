@@ -34,8 +34,8 @@ pub struct Prepared {
     manifest: ManifestFile,
     pub root: PathBuf,
     old_text: Option<String>,
-    /// Each layer's new rendering, and the answers given at its prompts.
-    rendered: Vec<(Tree, Vec<(String, toml::Value)>)>,
+    /// Each layer's new rendering, and the answers given at its prompts or in the screen (`None`: removed).
+    rendered: Vec<(Tree, Asked)>,
     /// The project's files that the plan looks at.
     pub local: BTreeMap<String, Vec<u8>>,
     pub plan: Plan,
@@ -72,9 +72,16 @@ impl Prepared {
     /// The answers given at the prompts, by layer index.
     pub fn asked(&self) -> impl Iterator<Item = (usize, &String, &toml::Value)> {
         let layers = self.rendered.iter().enumerate();
-        layers.flat_map(|(i, (_, asked))| asked.iter().map(move |(n, v)| (i, n, v)))
+        layers.flat_map(|(i, (_, asked))| {
+            asked
+                .iter()
+                .filter_map(move |(n, v)| v.as_ref().map(|v| (i, n, v)))
+        })
     }
 }
+
+/// A layer's answers for the manifest: `None` removes one.
+type Asked = Vec<(String, Option<toml::Value>)>;
 
 /// The manifest and the lock, from the project's root.
 pub const MANIFEST: &str = ".tpl3k/project.toml";
@@ -414,17 +421,21 @@ pub fn prepare_from(
                     }
                 }
             };
-            let mut asked = kept[index].clone();
+            // `None`: the manifest's answer removed, put back to its default.
+            let mut asked: Vec<_> = kept[index]
+                .iter()
+                .map(|(name, value)| (name.clone(), Some(value.clone())))
+                .collect();
             if shown.is_some() {
                 // Not the manifest's own answer (its comment stays); one put back to its default
-                // is written, else the manifest's answer would win.
-                let changed = typed[index].iter().filter(|(name, value)| {
-                    let manifest = layer.answers.get(*name);
-                    manifest != Some(*value)
-                        && (spec.questions[*name].default.as_ref() != Some(*value)
-                            || manifest.is_some())
-                });
-                asked.extend(changed.map(|(name, value)| (name.clone(), value.clone())));
+                // is removed: the project follows the template's again.
+                for (name, value) in &typed[index] {
+                    let manifest = layer.answers.get(name);
+                    let default = spec.questions[name].default.as_ref() == Some(value);
+                    if manifest != Some(value) && !(default && manifest.is_none()) {
+                        asked.push((name.clone(), (!default).then(|| value.clone())));
+                    }
+                }
             }
             let (tree, exports) = render::render(spec, files, &answers, &exported)?;
             let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
@@ -758,7 +769,10 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
     if prepared.rendered.iter().any(|(_, asked)| !asked.is_empty()) {
         for (index, (_, asked)) in prepared.rendered.iter().enumerate() {
             for (name, value) in asked {
-                prepared.manifest.set_answer(index, name, value);
+                match value {
+                    Some(value) => prepared.manifest.set_answer(index, name, value),
+                    None => prepared.manifest.remove_answer(index, name),
+                }
             }
         }
         write_atomic(

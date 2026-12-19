@@ -161,6 +161,18 @@ impl ManifestFile {
             .insert(key.to_owned(), value.clone());
     }
 
+    /// Removes an answer of the layer at `index`, the rest untouched: its default applies.
+    pub fn remove_answer(&mut self, index: usize, key: &str) {
+        let (layer, _) = self.layer_mut(index);
+        if let Some(answers) = layer
+            .get_mut("answers")
+            .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            answers.remove(key);
+        }
+        self.manifest.layers[index].answers.remove(key);
+    }
+
     /// Writes an answer in place of its commented question; `false`: there is none.
     fn answer_question(&mut self, index: usize, key: &str, value: &toml::Value) -> bool {
         let text = self.doc.to_string();
@@ -641,6 +653,8 @@ default = { x = 1 }
         assert_eq!(m.to_string(), expected);
         m.set_answer(1, "other", &value);
         assert_eq!(m.manifest().layers[1].answers.len(), 2);
+        m.remove_answer(1, "other");
+        assert_eq!(m.to_string(), expected);
 
         // Removing a layer takes its questions, and nothing of the others.
         for set in [false, true] {
