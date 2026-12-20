@@ -31,8 +31,20 @@ const GENERATE: &str = " Generate ▶ ";
 
 pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen) {
     frame.render_widget(Block::new().style(Style::new().bg(BG)), frame.area());
+    let page = &pages[screen.forms[screen.tab].0];
+    let template = Span::styled(format!("{} ", page.template), fg(AQUA));
+    // The logo with every tab's template name (the header keeps its height from tab to tab),
+    // else the title on one line.
+    let longest = pages
+        .iter()
+        .map(|p| Span::raw(&p.template).width() + 1)
+        .max();
+    let area = frame.area();
+    // A short terminal keeps its rows for the questions.
+    let wide = logo()[0].width() + 2 + longest.unwrap_or(0) <= usize::from(area.width)
+        && area.height >= 14;
     let [head, top, tabs, refused, body, bottom, foot] = Layout::vertical([
-        Constraint::Length(1),
+        Constraint::Length(if wide { 2 } else { 1 }),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -42,9 +54,10 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
     ])
     .areas(frame.area());
 
-    let page = &pages[screen.forms[screen.tab].0];
-    frame.render_widget(title(), head);
-    let template = Span::styled(format!("{} ", page.template), fg(AQUA));
+    match wide {
+        true => frame.render_widget(Paragraph::new(logo().to_vec()), head),
+        false => frame.render_widget(title(), head),
+    }
     frame.render_widget(Paragraph::new(template).right_aligned(), head);
     neon(frame, top, "━");
     // The layers asked in silver, a click away; the others, already generated, dimmed.
@@ -427,12 +440,50 @@ fn panel(title: &str, color: Color) -> Block<'static> {
         ))
 }
 
+/// The letters' colors: chrome, then the sunset.
+const CHROME_LETTERS: [Color; 9] = [
+    CHROME, CHROME, CHROME, SILVER, SILVER, SILVER, DIM, DIM, DIM,
+];
+const SUNSET: [Color; 4] = [YELLOW, ORANGE, ORANGE, PINK];
+
+/// TEMPLATOR 3000 in half blocks, two lines, as ratatui's own logo: each letter 4 pixels high.
+/// The `0` square, not to be read as the `O`.
+const LOGO: [[&str; 2]; 13] = [
+    ["▀▀██▀▀", "  ██  "],
+    ["██▀▀", "█▄▄▄"],
+    ["█▄ ▄█", "█ ▀ █"],
+    ["█▀▀▄", "█▀▀ "],
+    ["█   ", "█▄▄▄"],
+    ["▄▀▀▄", "█▀▀█"],
+    ["▀▀██▀▀", "  ██  "],
+    ["▄▀▀▄", "▀▄▄▀"],
+    ["█▀▀▄", "█▀▀▄"],
+    ["▀▀█▀", "▄▄█▀"],
+    ["█▀▀█", "█▄▄█"],
+    ["█▀▀█", "█▄▄█"],
+    ["█▀▀█", "█▄▄█"],
+];
+
+/// The logo's two lines, each letter its color.
+fn logo() -> [Line<'static>; 2] {
+    let colors = CHROME_LETTERS.into_iter().chain(SUNSET);
+    [0, 1].map(|row| {
+        let mut spans = vec![Span::raw(" ")];
+        for (i, (letter, color)) in LOGO.iter().zip(colors.clone()).enumerate() {
+            let gap = match i {
+                8 => "   ",
+                12 => "",
+                _ => " ",
+            };
+            spans.push(Span::styled(format!("{}{gap}", letter[row]), fg(color)));
+        }
+        Line::from(spans)
+    })
+}
+
 /// TEMPLATOR 3000 on one line, its letters spaced: chrome, then the sunset.
 fn title() -> Line<'static> {
-    let chrome = [
-        CHROME, CHROME, CHROME, SILVER, SILVER, SILVER, DIM, DIM, DIM,
-    ];
-    let sunset = [YELLOW, ORANGE, ORANGE, PINK];
+    let (chrome, sunset) = (CHROME_LETTERS, SUNSET);
     let letters = "TEMPLATOR"
         .chars()
         .zip(chrome)
@@ -521,6 +572,33 @@ default = []
             .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
             .collect();
         (lines, screen)
+    }
+
+    #[test]
+    fn the_logo_when_it_fits() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let form = Form::new(&spec, &given, &toml::Table::new(), None);
+        let mut screen = Screen::new(vec![form], 0);
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        let pages = [page(&spec)];
+        terminal
+            .draw(|f| draw(f, &context(), &pages, &mut screen))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let line = |y| {
+            (0..100)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        };
+        let (first, second) = (line(0), line(1));
+        assert!(first.starts_with(" ▀▀██▀▀ ██▀▀ █▄ ▄█"), "{first}");
+        assert!(first.trim_end().ends_with("python 1.2.0"), "{first}");
+        assert!(second.starts_with("   ██   █▄▄▄ █ ▀ █"), "{second}");
+        assert!(
+            second.trim_end().ends_with("▄▄█▀ █▄▄█ █▄▄█ █▄▄█"),
+            "{second}"
+        );
     }
 
     fn context() -> Context<'static> {

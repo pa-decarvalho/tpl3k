@@ -439,6 +439,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `[[checks]]` refusal of an updated layer ends the sync with its error (the
   screen shows only the new questions, which may not be what it refuses);
   a new layer's reopens the screen on its tab.
+  The screen opens with a templator3000 logo (#220): two lines of half blocks,
+  as ratatui's own `RatatuiLogo`, the `0` square not to be read as the `O`.
+  The mockups' block letters were left out because they rendered badly in a
+  page; these are text in the terminal. Too narrow for it and the longest
+  template name of the tabs (the header keeps its height from tab to tab):
+  the title on one line, its letters spaced.
   A text is typed with `ratatui-textarea` (#214), the ratatui organisation's
   continuation of `tui-textarea`, as the editing engine only: the popup draws
   its lines and cursor itself, in the screen's look. A cursor written by hand
