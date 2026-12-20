@@ -12,7 +12,9 @@ diffy = "0.5.2"
 globset = "0.4.22"
 indexmap = { version = "2.15.0", features = ["serde"] }
 miette = "7.6.0"
-minijinja = { version = "3.1.0", features = ["json", "serde"] }
+minijinja = { version = "3.1.0", features = ["json", "serde", "urlencode"] }
+# Python's methods only (#119): no date, no random, a base renders again the same.
+minijinja-contrib = { version = "3.1.0", default-features = false, features = ["pycompat"] }
 regex = "1.13.2"
 semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }

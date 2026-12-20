@@ -436,6 +436,9 @@ fn env_for(spec: &TemplateSpec) -> Environment<'static> {
 fn env() -> Environment<'static> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Strict);
+    // Python's string, list and dict methods (`.rstrip('/')`, `.items()`), as Copier's templates
+    // use them (#119).
+    env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
     // By its name, MiniJinja would quote what an included `.yml` or `.json` prints: never.
     env.set_auto_escape_callback(|_| minijinja::AutoEscape::None);
     env.set_syntax(
@@ -454,6 +457,13 @@ fn env() -> Environment<'static> {
             minijinja::filters::tojson(value, indent, args)
         },
     );
+    // `urlencode` too: an empty text for a typo (#119).
+    env.add_filter("urlencode", |value: &Value| {
+        if value.is_undefined() {
+            return Err(ErrorKind::UndefinedError.into());
+        }
+        minijinja::filters::urlencode(value)
+    });
     env
 }
 
@@ -1007,6 +1017,24 @@ error = "a tool is there twice"
         // A typo is an error, as everywhere else.
         let r = paths("", &[("x.j2", "{{ nope | tojson }}")]);
         assert!(matches!(r, Err(Error::Render { .. })), "{r:?}");
+    }
+
+    #[test]
+    fn python_methods_and_urlencode_as_copier_templates_use_them() {
+        let body = "{{ 'https://x/'.rstrip('/') }} {{ 'a-b'.split('-') | join('+') }} \
+                    {{ 'Ab'.lower().startswith('a') }} {{ 'a b&c' | urlencode }} \
+                    {% for k, v in {'k': 1}.items() %}{{ k }}={{ v }}{% endfor %}";
+        let out = paths("", &[("x.j2", body)]).unwrap();
+        assert_eq!(out[0].1, "https://x a+b True a%20b%26c k=1");
+        // A typo is an error, in a method or a filter too.
+        for typo in [
+            "{{ nope.rstrip('/') }}",
+            "{{ nope | urlencode }}",
+            "{{ 'a'.nope() }}",
+        ] {
+            let r = paths("", &[("x.j2", typo)]);
+            assert!(matches!(r, Err(Error::Render { .. })), "{typo}: {r:?}");
+        }
     }
 
     #[test]

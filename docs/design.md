@@ -269,6 +269,11 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   is not UTF-8 (a `.DS_Store`) is left out. The parts are never generated. No auto-escape:
   MiniJinja would quote what an included `.yml` or `.json` prints, by its
   name.
+- Filters and methods (#119): MiniJinja's, `urlencode`, and Python's
+  methods (`minijinja-contrib`'s `pycompat`, no other feature): a fixed set
+  that follows tpl3k's version (`min_tool_version`). `tojson` and `urlencode`
+  refuse an undefined value, as the rest does. Never `random` nor the date (a
+  base renders again the same), nor plugins (#174).
 - A rendered path is relative, `/` separated, without `.`, `..`, empty parts
   (a name an `{% if %}` empties is skipped instead, #91),
   `\` or `:`, and is not under tpl3k's own `.tpl3k/`; two files rendering to one path, or a file to the folder of
