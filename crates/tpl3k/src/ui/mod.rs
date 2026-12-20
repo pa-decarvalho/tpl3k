@@ -7,7 +7,8 @@ use std::io;
 
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event, KeyEventKind,
+    Event, KeyEventKind, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
 use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
@@ -86,6 +87,9 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     // Without the mouse, the keys still work; without bracketed paste, a paste comes as keys.
     let _ = execute!(io::stdout(), EnableMouseCapture);
     let _ = execute!(io::stdout(), EnableBracketedPaste);
+    // Shift-Enter told apart from Enter, where the terminal can (kitty's protocol).
+    let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
+    let _ = execute!(io::stdout(), PushKeyboardEnhancementFlags(flags));
     let outcome = (|| loop {
         terminal.draw(|f| {
             draw::draw(f, at, pages, &mut screen);
@@ -105,6 +109,7 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
             return Ok::<_, io::Error>(outcome);
         }
     })();
+    let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     Ok((outcome? == Outcome::Generate).then(|| filled(&screen)))

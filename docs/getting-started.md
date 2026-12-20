@@ -43,14 +43,19 @@ and generates them together:
 
 | Key | Does |
 | --- | --- |
-| ↑ ↓, a click | choose a question |
+| ↑ ↓, a click | choose a question; ↓ past the last one, the Cancel and Generate buttons |
 | Enter | edit it: a text, a choice, a list item by item; a yes/no flips |
 | ← → | the previous or next choice |
 | `r` | back to the default |
-| `[` `]`, a click on a tab | the previous or next layer |
-| Tab | to the Cancel and Generate buttons (a click works too) |
+| Tab, Shift-Tab, a click on a tab | the next or previous layer |
 | Ctrl-S | generate |
-| Esc, Ctrl-C | cancel |
+| Esc | asks, a second Esc quits: the answers are lost |
+| Ctrl-C | quits at once |
+
+In a popup, Enter confirms and Esc cancels, leaving the answer as it was. A
+text of several lines takes a new line with Alt-Enter (or Shift-Enter, where
+the terminal tells it from Enter). A list: Alt-↑ ↓ moves an item, `a` adds
+one, `d` deletes one, Tab keeps the list.
 
 In a text, the cursor moves (← →, Home, End, ↑ ↓ between lines, Ctrl-← → by
 word), Delete and Backspace erase, Ctrl-U undoes and Ctrl-R redoes, and a paste arrives in one

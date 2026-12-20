@@ -261,41 +261,43 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     );
 }
 
-/// The keys of the mode; `tabs`: several layers, `[` and `]` between them (in the room of `r`,
-/// for 80 columns).
+/// The keys of the mode; `tabs`: several layers, Tab between them.
 fn keys(form: &Form, tabs: bool) -> Line<'static> {
     let field = &form.fields[form.current()];
     let multi = field.q.kind == QuestionType::Multichoice;
+    if form.quitting {
+        let line = " Esc again to quit, your answers lost; any other key to stay";
+        return Line::styled(line, fg(RED).add_modifier(Modifier::BOLD));
+    }
+    let table = [("↑↓", "move"), ("Enter", "edit"), ("r", "reset")];
+    let (layer, end) = (
+        [("Tab", "layer")],
+        [("Ctrl-S", "generate"), ("Esc", "quit")],
+    );
+    let browse: Vec<_> = match tabs {
+        true => [&table[..], &layer, &end].concat(),
+        false => [&table[..], &end].concat(),
+    };
     let pairs: &[(&str, &str)] = match (&form.mode, form.focus) {
-        (Mode::Browse, Focus::Table) if tabs => &[
-            ("↑↓", "move"),
-            ("Enter", "edit"),
-            ("[]", "layer"),
-            ("Tab", "buttons"),
-            ("Ctrl-S", "generate"),
-            ("Esc", "cancel"),
-        ],
-        (Mode::Browse, Focus::Table) => &[
-            ("↑↓", "move"),
-            ("Enter", "edit"),
-            ("r", "reset"),
-            ("Tab", "buttons"),
-            ("Ctrl-S", "generate"),
-            ("Esc", "cancel"),
-        ],
+        (Mode::Browse, Focus::Table) => &browse,
         (Mode::Browse, _) => &[
             ("←→", "button"),
             ("Enter", "press"),
-            ("Tab", "questions"),
+            ("↑", "questions"),
+            ("Esc", "quit"),
+        ],
+        (Mode::Edit { .. }, _) if field.q.multiline => &[
+            ("Enter", "done"),
+            ("Alt-Enter", "new line"),
             ("Esc", "cancel"),
         ],
-        (Mode::Edit { .. }, _) if field.q.multiline => &[("Enter", "new line"), ("Esc", "done")],
         (Mode::Edit { .. }, _) => &[("Enter", "done"), ("Esc", "cancel")],
         (Mode::Pick(_), _) if multi => &[
             ("↑↓", "move"),
             ("Space", "tick"),
             ("a", "all"),
             ("Enter", "done"),
+            ("Esc", "cancel"),
         ],
         (Mode::Pick(_), _) => &[("↑↓", "move"), ("Enter", "pick"), ("Esc", "cancel")],
         (
@@ -309,8 +311,9 @@ fn keys(form: &Form, tabs: bool) -> Line<'static> {
             ("Enter", "edit"),
             ("a", "add"),
             ("d", "delete"),
-            ("J K", "reorder"),
-            ("Esc", "done"),
+            ("Alt-↑↓", "reorder"),
+            ("Tab", "done"),
+            ("Esc", "cancel"),
         ],
     };
     let mut spans = vec![Span::raw(" ")];
@@ -1119,11 +1122,13 @@ default = []
         let keys: String = (0..80)
             .map(|x| terminal.backend().buffer()[(x, 19)].symbol())
             .collect();
-        assert!(keys.contains("[] layer"), "{keys}");
-        // `]` and `[`, never past the ends.
-        assert_eq!(screen.key(key(KeyCode::Char(']'))), Outcome::Open);
+        assert!(keys.contains("r reset  Tab layer"), "{keys}");
+        // Tab and Shift-Tab (or `]` and `[`), round the tabs.
+        assert_eq!(screen.key(key(KeyCode::Tab)), Outcome::Open);
         assert_eq!(screen.tab, 1);
         screen.key(key(KeyCode::Char(']')));
+        assert_eq!(screen.tab, 0);
+        screen.key(key(KeyCode::BackTab));
         assert_eq!(screen.tab, 1);
         screen.key(key(KeyCode::Char('[')));
         assert_eq!(screen.tab, 0);

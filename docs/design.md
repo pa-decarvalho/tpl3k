@@ -463,6 +463,15 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   Not themes of the user's own colours: `terminal` covers "my colours". The
   theme is read and checked only when the screen opens: a mistake in it
   stops neither a sync that asks nothing nor a trust check.
+  The keys (#222), the same everywhere: Esc never quits in one press (a
+  second one does, any other key stays; Ctrl-C quits at once), in a popup it
+  cancels; Enter confirms, Alt-Enter or Shift-Enter (kitty's keyboard
+  protocol, where the terminal has it) breaks a text's line; Tab and
+  Shift-Tab change the layer (`[` `]` kept), the buttons are ↓ past the last
+  row; Alt-↑↓ moves a list's item (`J` `K` kept, not shown), Tab keeps the
+  list (Enter edits an item there). `j` `k` stay as ↓ ↑, not shown. The key
+  line follows the mode, `r reset` in it with tabs too; a `?` help popup
+  later, if the line gets too long.
   A text is typed with `ratatui-textarea` (#214), the ratatui organisation's
   continuation of `tui-textarea`, as the editing engine only: the popup draws
   its lines and cursor itself, in the screen's look. A cursor written by hand

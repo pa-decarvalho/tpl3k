@@ -55,6 +55,9 @@ fn in_text(key: KeyEvent) -> KeyEvent {
     }
 }
 
+/// Shift or Alt with Enter: a new line in a text of several lines.
+const NEW_LINE: KeyModifiers = KeyModifiers::SHIFT.union(KeyModifiers::ALT);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Focus {
     Table,
@@ -100,14 +103,17 @@ impl<'a> Screen<'a> {
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         let browse = matches!(self.form().mode, Mode::Browse);
-        match key.code {
-            KeyCode::Char('[') if browse => self.tab = self.tab.saturating_sub(1),
-            KeyCode::Char(']') if browse => self.tab = (self.tab + 1).min(self.forms.len() - 1),
+        let n = self.forms.len();
+        let tab = match key.code {
+            KeyCode::BackTab | KeyCode::Char('[') if browse => (self.tab + n - 1) % n,
+            KeyCode::Tab | KeyCode::Char(']') if browse => (self.tab + 1) % n,
             _ => {
                 let outcome = self.form().key(key);
                 return self.generate(outcome);
             }
-        }
+        };
+        self.form().quitting = false;
+        self.tab = tab;
         Outcome::Open
     }
 
@@ -162,6 +168,10 @@ pub struct Form<'a> {
     pub focus: Focus,
     pub mode: Mode,
     pub hits: Hits,
+    /// Esc pressed once in the table: a second one quits, any other key stays.
+    pub quitting: bool,
+    /// The value of the row when its popup opened: Esc puts it back.
+    before: toml::Value,
 }
 
 impl<'a> Form<'a> {
@@ -206,6 +216,8 @@ impl<'a> Form<'a> {
             focus: Focus::Table,
             mode: Mode::Browse,
             hits: Hits::default(),
+            quitting: false,
+            before: toml::Value::Boolean(false),
         };
         form.settle();
         form
@@ -308,8 +320,9 @@ impl<'a> Form<'a> {
                     ..
                 }
         );
+        let quitting = std::mem::take(&mut self.quitting);
         let outcome = match self.mode {
-            Mode::Browse => self.browse(key.code, ctrl),
+            Mode::Browse => self.browse(key.code, ctrl, quitting),
             // A Ctrl key does nothing in a popup, but in a text (word moves, undo).
             _ if ctrl && !typing => Outcome::Open,
             _ => {
@@ -324,6 +337,9 @@ impl<'a> Form<'a> {
     pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
         if !matches!(self.mode, Mode::Browse) {
             return Outcome::Open;
+        }
+        if matches!(event.kind, MouseEventKind::Down(_)) {
+            self.quitting = false;
         }
         let at = Position::new(event.column, event.row);
         match event.kind {
@@ -348,19 +364,13 @@ impl<'a> Form<'a> {
         Outcome::Open
     }
 
-    fn browse(&mut self, code: KeyCode, ctrl: bool) -> Outcome {
+    /// `quitting`: Esc was the key before.
+    fn browse(&mut self, code: KeyCode, ctrl: bool, quitting: bool) -> Outcome {
         match (self.focus, code) {
             (_, KeyCode::Char('s')) if ctrl => return self.generate(),
-            (_, KeyCode::Esc) => return Outcome::Cancel,
-            (Focus::Table, KeyCode::Tab) | (Focus::Cancel, KeyCode::BackTab) => {
-                self.focus = Focus::Generate;
-            }
-            (Focus::Generate, KeyCode::Tab) | (Focus::Table, KeyCode::BackTab) => {
-                self.focus = Focus::Cancel;
-            }
-            (Focus::Cancel, KeyCode::Tab) | (Focus::Generate, KeyCode::BackTab) => {
-                self.focus = Focus::Table;
-            }
+            // Esc never quits at once: one more is asked, the answers would be lost.
+            (_, KeyCode::Esc) if quitting => return Outcome::Cancel,
+            (_, KeyCode::Esc) => self.quitting = true,
             (Focus::Generate | Focus::Cancel, KeyCode::Left | KeyCode::Right) => {
                 self.focus = if self.focus == Focus::Cancel {
                     Focus::Generate
@@ -375,6 +385,10 @@ impl<'a> Form<'a> {
             (Focus::Table, KeyCode::Down | KeyCode::Char('j')) => {
                 let last = self.visible().len() - 1;
                 let row = self.table.selected().unwrap_or(0);
+                // Past the last row, the buttons.
+                if row == last {
+                    self.focus = Focus::Generate;
+                }
                 self.table.select(Some((row + 1).min(last)));
             }
             (Focus::Table, code) => self.change(code),
@@ -387,6 +401,7 @@ impl<'a> Form<'a> {
     fn change(&mut self, code: KeyCode) {
         let i = self.current();
         let f = &mut self.fields[i];
+        self.before = f.value.clone();
         let position = |v: &toml::Value| f.q.choices.iter().position(|c| c == v).unwrap_or(0);
         match (&f.q.kind, code) {
             (_, KeyCode::Char('r')) => f.value = f.q.default.clone().unwrap_or_else(|| empty(f.q)),
@@ -454,23 +469,25 @@ impl<'a> Form<'a> {
     fn popup(&mut self, key: KeyEvent) {
         let key = in_text(key);
         let code = key.code;
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         let i = self.current();
         let folder = self.is_folder(i);
         let f = &mut self.fields[i];
         match &mut self.mode {
             Mode::Browse => {}
             Mode::Edit { text, error } => match code {
-                KeyCode::Esc if !f.q.multiline => self.mode = Mode::Browse,
-                // Esc ends a text of several lines; Enter, of one.
-                KeyCode::Esc | KeyCode::Enter if code == KeyCode::Esc || !f.q.multiline => {
-                    match parse(f, folder, &typed_text(text)) {
-                        Ok(value) => {
-                            f.value = value;
-                            self.mode = Mode::Browse;
-                        }
-                        Err(why) => *error = Some(why),
-                    }
+                KeyCode::Esc => self.mode = Mode::Browse,
+                // Shift-Enter (where the terminal tells it) or Alt-Enter: a new line.
+                KeyCode::Enter if f.q.multiline && key.modifiers.intersects(NEW_LINE) => {
+                    text.insert_newline();
                 }
+                KeyCode::Enter => match parse(f, folder, &typed_text(text)) {
+                    Ok(value) => {
+                        f.value = value;
+                        self.mode = Mode::Browse;
+                    }
+                    Err(why) => *error = Some(why),
+                },
                 // A Tab breaks no text of one line.
                 KeyCode::Tab if !f.q.multiline => {}
                 _ => drop(text.input(key)),
@@ -499,7 +516,11 @@ impl<'a> Form<'a> {
                         f.value = f.q.choices[*at].clone();
                         self.mode = Mode::Browse;
                     }
-                    KeyCode::Enter | KeyCode::Esc => self.mode = Mode::Browse,
+                    KeyCode::Enter => self.mode = Mode::Browse,
+                    KeyCode::Esc => {
+                        f.value = self.before.clone();
+                        self.mode = Mode::Browse;
+                    }
                     _ => {}
                 }
             }
@@ -527,8 +548,15 @@ impl<'a> Form<'a> {
                     }
                     *typing = Some(buffer);
                 }
-                (None, KeyCode::Up | KeyCode::Char('k')) => *at = at.saturating_sub(1),
-                (None, KeyCode::Down | KeyCode::Char('j')) => *at = (*at + 1).min(items.len()),
+                // Alt-↑↓ (or K, J) moves the item.
+                (None, KeyCode::Up) if alt && *at > 0 && *at < items.len() => {
+                    items.swap(*at, *at - 1);
+                    *at -= 1;
+                }
+                (None, KeyCode::Down) if alt && *at + 1 < items.len() => {
+                    items.swap(*at, *at + 1);
+                    *at += 1;
+                }
                 (None, KeyCode::Char('K')) if *at > 0 && *at < items.len() => {
                     items.swap(*at, *at - 1);
                     *at -= 1;
@@ -536,6 +564,10 @@ impl<'a> Form<'a> {
                 (None, KeyCode::Char('J')) if *at + 1 < items.len() => {
                     items.swap(*at, *at + 1);
                     *at += 1;
+                }
+                (None, KeyCode::Up | KeyCode::Char('k')) if !alt => *at = at.saturating_sub(1),
+                (None, KeyCode::Down | KeyCode::Char('j')) if !alt => {
+                    *at = (*at + 1).min(items.len());
                 }
                 (None, KeyCode::Char('d') | KeyCode::Delete) if *at < items.len() => {
                     items.remove(*at);
@@ -551,10 +583,12 @@ impl<'a> Form<'a> {
                         .map_or(String::new(), |i| i.replace('\n', " "));
                     *typing = Some(editor(&item));
                 }
-                (None, KeyCode::Esc | KeyCode::Tab) => {
+                (None, KeyCode::Tab) => {
                     f.value = toml::Value::Array(items.drain(..).map(Into::into).collect());
                     self.mode = Mode::Browse;
                 }
+                // The list as it was.
+                (None, KeyCode::Esc) => self.mode = Mode::Browse,
                 (None, _) => {}
             },
         }
@@ -828,36 +862,89 @@ default = {}
             press(&mut form, &typed(item));
             press(&mut form, &[KeyCode::Enter]);
         }
-        // An empty line ends the typing; K moves the last item up, d deletes the first.
-        press(
-            &mut form,
-            &[KeyCode::Enter, KeyCode::Up, KeyCode::Char('K')],
-        );
-        press(&mut form, &[KeyCode::Up, KeyCode::Char('d'), KeyCode::Esc]);
+        // An empty line ends the typing; Alt-↑ moves the last item up, d deletes the first.
+        press(&mut form, &[KeyCode::Enter, KeyCode::Up]);
+        form.key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+        press(&mut form, &[KeyCode::Up, KeyCode::Char('d'), KeyCode::Tab]);
         let items = toml::Value::Array(vec!["api, v2".into(), "shop".into()]);
         assert_eq!(form.answers().get("keywords"), Some(&items));
         assert!(matches!(form.mode, Mode::Browse));
+        // Esc leaves the list as it was; J, as Alt-↓, moves an item down.
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('d'), KeyCode::Esc],
+        );
+        assert_eq!(form.answers().get("keywords"), Some(&items));
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('J'), KeyCode::Tab],
+        );
+        let swapped = toml::Value::Array(vec!["shop".into(), "api, v2".into()]);
+        assert_eq!(form.answers().get("keywords"), Some(&swapped));
     }
 
     #[test]
-    fn tab_and_the_buttons() {
+    fn esc_cancels_every_popup_and_enter_confirms() {
+        let spec = "[template]\nname = \"t\"\n[questions.notes]\ntype = \"string\"\n\
+                    multiline = true\ndefault = \"a\"\n[questions.rules]\ntype = \"multichoice\"\n\
+                    choices = [\"E\", \"F\"]\ndefault = []\n";
+        let spec = TemplateSpec::parse(spec).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
+        // A text of several lines: Alt-Enter and Shift-Enter break the line, Enter ends it.
+        press(&mut form, &[KeyCode::Enter, KeyCode::Char('b')]);
+        form.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
+        press(&mut form, &[KeyCode::Char('c')]);
+        form.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+        press(&mut form, &[KeyCode::Char('d'), KeyCode::Enter]);
+        assert!(matches!(form.mode, Mode::Browse));
+        assert_eq!(form.answers().get("notes"), Some(&"ab\nc\nd".into()));
+        // Esc drops what was typed.
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('x'), KeyCode::Esc],
+        );
+        assert_eq!(form.answers().get("notes"), Some(&"ab\nc\nd".into()));
+        // Ticks undone by Esc, kept by Enter.
+        row(&mut form, "rules");
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char(' '), KeyCode::Esc],
+        );
+        let none = toml::Value::Array(Vec::new());
+        assert_eq!(form.answers().get("rules"), Some(&none));
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char(' '), KeyCode::Enter],
+        );
+        let ticked = toml::Value::Array(vec!["E".into()]);
+        assert_eq!(form.answers().get("rules"), Some(&ticked));
+    }
+
+    #[test]
+    fn the_buttons_below_the_rows_and_esc_twice_to_quit() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
         let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
-        assert_eq!(press(&mut form, &[KeyCode::Tab]), Outcome::Open);
+        // ↓ past the last row: the buttons.
+        press(&mut form, &[KeyCode::Down; 12]);
         assert_eq!(form.focus, Focus::Generate);
         assert_eq!(
             press(&mut form, &[KeyCode::Right, KeyCode::Enter]),
             Outcome::Cancel
         );
-        assert_eq!(
-            press(&mut form, &[KeyCode::BackTab, KeyCode::Up]),
-            Outcome::Open
-        );
+        assert_eq!(press(&mut form, &[KeyCode::Up]), Outcome::Open);
         assert_eq!(form.focus, Focus::Table);
         assert_eq!(
-            press(&mut form, &[KeyCode::Tab, KeyCode::Enter]),
+            press(&mut form, &[KeyCode::Down, KeyCode::Enter]),
             Outcome::Generate
+        );
+        // One Esc asks; another key stays; two quit.
+        assert_eq!(press(&mut form, &[KeyCode::Esc]), Outcome::Open);
+        assert!(form.quitting);
+        assert_eq!(
+            press(&mut form, &[KeyCode::Up, KeyCode::Esc]),
+            Outcome::Open
         );
         assert_eq!(press(&mut form, &[KeyCode::Esc]), Outcome::Cancel);
     }
@@ -896,7 +983,7 @@ default = {}
         let given = toml::Table::new();
         let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
         assert_eq!(
-            press(&mut form, &[KeyCode::Tab, KeyCode::Enter]),
+            press(&mut form, &[KeyCode::Down, KeyCode::Down, KeyCode::Enter]),
             Outcome::Open
         );
         assert_eq!(form.fields[form.current()].name, "slug");
