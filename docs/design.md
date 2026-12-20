@@ -455,6 +455,13 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   violet black; a light terminal's background would hide the light text);
   `NO_COLOR`: none, a lit background in reverse video. Windows' terminals
   have RGB without saying so. A table under 60 columns: no DEFAULT nor TYPE.
+  Themes (#229), `theme` in the user's config: `3000` (the default),
+  `terminal` (the 16 named colours, the terminal's background and text
+  colour: its own theme, light or dark, gives the screen its colours, as
+  lazygit's or htop's) and `none` (also `NO_COLOR`, `--color never`). Not
+  themes of the user's own colours: `terminal` covers "my colours". The
+  config is read only when the screen opens: a mistake in it does not stop
+  a sync that asks nothing.
   A text is typed with `ratatui-textarea` (#214), the ratatui organisation's
   continuation of `tui-textarea`, as the editing engine only: the popup draws
   its lines and cursor itself, in the screen's look. A cursor written by hand

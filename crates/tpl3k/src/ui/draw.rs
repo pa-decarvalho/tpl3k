@@ -500,21 +500,26 @@ pub enum Colors {
     Rgb,
     /// The 256 colours of `xterm-256color`.
     Indexed,
-    /// The 16 ANSI colours.
+    /// The 16 ANSI colours, on black.
     Ansi,
-    /// `NO_COLOR`: none, what is lit in reverse video.
+    /// The `terminal` theme: the 16, on the terminal's background.
+    Terminal,
+    /// `NO_COLOR`, the `none` theme: none, what is lit in reverse video.
     None,
 }
 
 impl Colors {
-    pub fn detect() -> Self {
-        Self::from_env(|name| std::env::var(name).ok())
+    /// For the user's `theme`, from the environment.
+    pub fn detect(theme: Option<&str>) -> Self {
+        Self::from_env(theme, |name| std::env::var(name).ok())
     }
 
-    fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+    fn from_env(theme: Option<&str>, var: impl Fn(&str) -> Option<String>) -> Self {
         let set = |name| var(name).filter(|v| !v.is_empty());
-        if set("NO_COLOR").is_some() {
+        if set("NO_COLOR").is_some() || theme == Some("none") {
             Self::None
+        } else if theme == Some("terminal") {
+            Self::Terminal
         } else if cfg!(windows)
             || matches!(set("COLORTERM").as_deref(), Some("truecolor" | "24bit"))
             || set("TERM").is_some_and(|t| t.ends_with("-direct"))
@@ -556,11 +561,17 @@ fn fewer(c: Color, colors: Colors) -> Color {
     }
     // The theme's own, chosen so that each stays apart, on black: a light terminal's white
     // would hide the light text.
+    // The terminal theme: its own background, its own text colour on it (light or dark).
+    let own = colors == Colors::Terminal;
+    let (back, text, quiet) = match own {
+        true => (Color::Reset, Color::Reset, Color::Reset),
+        false => (Color::Black, Color::White, Color::Gray),
+    };
     let named = [
-        (BG, Color::Black),
-        (POPUP, Color::Black),
-        (CHROME, Color::White),
-        (SILVER, Color::Gray),
+        (BG, back),
+        (POPUP, back),
+        (CHROME, text),
+        (SILVER, quiet),
         (DIM, Color::DarkGray),
         (TEAL, Color::Cyan),
         (YELLOW, Color::Yellow),
@@ -782,7 +793,7 @@ default = []
     #[test]
     fn colours_follow_the_terminal() {
         let env = |pairs: &'static [(&str, &str)]| {
-            Colors::from_env(move |name| {
+            Colors::from_env(None, move |name| {
                 pairs
                     .iter()
                     .find(|(k, _)| *k == name)
@@ -802,6 +813,13 @@ default = []
             assert_eq!(env(&[("TERM", "xterm")]), Colors::Ansi);
             assert_eq!(env(&[("TERM", "xterm-direct")]), Colors::Rgb);
         }
+        assert_eq!(Colors::from_env(Some("none"), |_| None), Colors::None);
+        assert_eq!(
+            Colors::from_env(Some("terminal"), |_| None),
+            Colors::Terminal
+        );
+        let no_color = |name: &str| (name == "NO_COLOR").then(|| "1".to_owned());
+        assert_eq!(Colors::from_env(Some("terminal"), no_color), Colors::None);
         assert_eq!(indexed(0, 0, 0), 16);
         assert_eq!(indexed(255, 255, 255), 231);
         assert_eq!(indexed(0x14, 0x14, 0x1c), 233);
@@ -854,6 +872,10 @@ default = []
                 .all(|c| !matches!(c.fg, Color::Rgb(..)) && !matches!(c.bg, Color::Rgb(..)))
         );
         assert!(matches!(row(&drawn(Colors::Indexed)).bg, Color::Indexed(_)));
+        // The terminal's background, its own colours for the rest.
+        let terminal = drawn(Colors::Terminal);
+        assert_eq!(row(&terminal).bg, Color::Blue);
+        assert_eq!(terminal[(0, 0)].bg, Color::Reset);
     }
 
     #[test]
@@ -923,6 +945,7 @@ default = []
             current: 0,
             refused: None,
             folder: None,
+            theme: None,
         }
     }
 

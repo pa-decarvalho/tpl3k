@@ -38,6 +38,8 @@ pub struct Context<'a> {
     pub refused: Option<String>,
     /// A new project's folder (`init`): the first row, before the template's questions.
     pub folder: Option<String>,
+    /// The user's `theme` (#229): `3000` (the default), `terminal` or `none`.
+    pub theme: Option<String>,
 }
 
 /// What the user generates with.
@@ -73,7 +75,7 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     if screen.forms.is_empty() {
         return Ok(Some(filled(&screen)));
     }
-    let colors = draw::Colors::detect();
+    let colors = draw::Colors::detect(at.theme.as_deref());
     let mut terminal = ratatui::try_init()?;
     // Without the mouse, the keys still work; without bracketed paste, a paste comes as keys.
     let _ = execute!(io::stdout(), EnableMouseCapture);
