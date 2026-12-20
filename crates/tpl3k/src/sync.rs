@@ -1,7 +1,7 @@
 //! `tpl3k sync`: renders the manifest's layers, plans against the lock and the project, then
 //! applies the plan. `apply` is the only code that writes into the project.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -68,8 +68,43 @@ pub struct Prepared {
     /// By layer name: its secret answers, never stored, for its bases rebuilt and kept out of
     /// the cache.
     secrets: BTreeMap<String, toml::Table>,
-    /// The hashes of the rendered files a secret changes: never kept in the cache.
-    secret_files: BTreeSet<String>,
+    /// The files a secret changes, by path: their real hash, and the one the lock shows (#242).
+    hidden: Hidden,
+}
+
+/// By path: a file's real hash, and the hash the lock (committed) shows instead, of the file
+/// rendered with a stand-in for its secrets: nothing to guess a weak secret from (#242).
+type Hidden = BTreeMap<String, (String, String)>;
+
+/// Where a project keeps its `Hidden` hashes: the cache, which Git ignores.
+const HIDDEN: &str = ".tpl3k/cache/hidden.toml";
+
+fn read_hidden(root: &Path) -> Hidden {
+    // ponytail: unreadable, as missing: a fresh clone; its files that hold a secret then count
+    // as changed locally.
+    let text = fs::read_to_string(root.join(HIDDEN)).unwrap_or_default();
+    let table: toml::Table = toml::from_str(&text).unwrap_or_default();
+    let pair = |(path, v): (String, toml::Value)| {
+        let [real, shown] = v.as_array()?.as_slice() else {
+            return None;
+        };
+        Some((
+            path,
+            (real.as_str()?.to_owned(), shown.as_str()?.to_owned()),
+        ))
+    };
+    table.into_iter().filter_map(pair).collect()
+}
+
+/// The lock as written: a hidden file's real hash replaced by the one it shows.
+fn shown(lock: &Lock, hidden: &Hidden) -> Lock {
+    let mut lock = lock.clone();
+    for (path, file) in &mut lock.files {
+        if let Some((_, shown)) = hidden.get(path).filter(|(real, _)| *real == file.hash) {
+            file.hash.clone_from(shown);
+        }
+    }
+    lock
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -91,7 +126,7 @@ impl Prepared {
     /// Whether the lock would change.
     pub fn lock_changes(&self) -> bool {
         let empty = self.plan.lock.layers.is_empty() && self.plan.lock.files.is_empty();
-        let text = self.plan.lock.to_string();
+        let text = shown(&self.plan.lock, &self.hidden).to_string();
         self.old_text.as_deref() != Some(text.as_str()) && !(self.old_text.is_none() && empty)
     }
     /// The answers given at the prompts or in the screen, by layer index; not those put back
@@ -197,11 +232,18 @@ pub fn read_lock(root: &Path) -> Result<(Option<String>, Lock)> {
                 .wrap_err_with(|| format!("cannot read {}", lock_path.display()));
         }
     };
-    let lock = text
+    let mut lock: Lock = text
         .as_deref()
         .map(Lock::parse)
         .transpose()?
         .unwrap_or_default();
+    // A hidden file's real hash, known on this machine.
+    let hidden = read_hidden(root);
+    for (path, file) in &mut lock.files {
+        if let Some((real, _)) = hidden.get(path).filter(|(_, shown)| *shown == file.hash) {
+            file.hash.clone_from(real);
+        }
+    }
     Ok((text, lock))
 }
 
@@ -423,7 +465,7 @@ pub fn prepare_from(
         folder: new_project.then(|| root.display().to_string()),
         color: git.color,
     };
-    let (rendered, before, mut after, hooks, messages, secrets, secret_files) = 'screen: loop {
+    let (rendered, before, mut after, hooks, messages, secrets, hidden) = 'screen: loop {
         if !pages.is_empty() {
             let given: Vec<_> = pages.iter().map(|p| typed[p.layer].clone()).collect();
             let Some(filled) = crate::ui::ask(&pages, &given, &at).into_diagnostic()? else {
@@ -441,7 +483,7 @@ pub fn prepare_from(
         let mut rendered = Vec::new();
         let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
         let (mut messages, mut secrets) = (Vec::new(), BTreeMap::new());
-        let mut secret_files = BTreeSet::new();
+        let mut hidden = read_hidden(&root);
         // The exports of the layers rendered so far, by name.
         let mut exported = toml::Table::new();
         for (index, layer) in layers.iter().enumerate() {
@@ -542,11 +584,13 @@ pub fn prepare_from(
                     stand_in.insert(name.clone(), "\u{1}tpl3k-secret\u{1}".into());
                 }
                 let other = render::render(spec, files, &stand_in, &exported)?;
-                let differ = |(path, e): (&String, &tpl3k_core::model::FileEntry)| {
-                    let same = other.0.get(path).is_some_and(|o| o.content == e.content);
-                    (!same).then(|| plan::hash(&e.content))
-                };
-                secret_files.extend(tree.iter().filter_map(differ));
+                for (path, e) in &tree {
+                    let other = other.0.get(path).map_or(&[][..], |o| &o.content[..]);
+                    if other != e.content {
+                        let hashes = (plan::hash(&e.content), plan::hash(other));
+                        hidden.insert(path.clone(), hashes);
+                    }
+                }
                 if other.1 != exports {
                     eprintln!(
                         "warning: {}: an [exports] value holds a secret: the lock, which is \
@@ -620,15 +664,7 @@ pub fn prepare_from(
             };
             rendered.push((spec, tree, lock_layer, asked, files));
         }
-        break (
-            rendered,
-            before,
-            after,
-            hooks,
-            messages,
-            secrets,
-            secret_files,
-        );
+        break (rendered, before, after, hooks, messages, secrets, hidden);
     };
 
     ANSWERED
@@ -789,7 +825,7 @@ pub fn prepare_from(
         messages,
         resolved,
         secrets,
-        secret_files,
+        hidden,
     })
 }
 
@@ -941,7 +977,10 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
             .iter()
             .any(|s| content.windows(s.len()).any(|w| w == s.as_bytes()))
     };
-    let rendered = rendered.filter(|e| !prepared.secret_files.contains(&plan::hash(&e.content)));
+    let rendered = rendered.filter(|e| {
+        let hash = plan::hash(&e.content);
+        !prepared.hidden.values().any(|(real, _)| *real == hash)
+    });
     let composed = plan.composed.iter().filter(|c| !has_secret(c));
     for content in rendered.map(|e| &e.content).chain(composed) {
         let blob = root.join(CACHE).join(blob_name(&plan::hash(content)));
@@ -951,9 +990,25 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
             eprintln!("warning: {e:?}");
         }
     }
+    // The hidden hashes first: a lock that shows them is read back with them. Their own file:
+    // a secret changed, the lock shows the same hash.
+    let hidden = prepared
+        .hidden
+        .iter()
+        .filter(|(path, (real, _))| plan.lock.files.get(*path).is_some_and(|f| f.hash == *real));
+    let pair = |(path, (real, shown)): (&String, &(String, String))| {
+        let pair = toml::Value::from(vec![real.clone(), shown.clone()]);
+        (path.clone(), pair)
+    };
+    let table = hidden.map(pair).collect::<toml::Table>().to_string();
+    let path = root.join(HIDDEN);
+    if fs::read_to_string(&path).unwrap_or_default() != table {
+        write_atomic(&path, table.as_bytes(), false)?;
+    }
     if prepared.lock_changes() {
         // Last: an interrupted sync can be run again.
-        write_atomic(&root.join(LOCK), plan.lock.to_string().as_bytes(), false)?;
+        let lock = shown(&plan.lock, &prepared.hidden);
+        write_atomic(&root.join(LOCK), lock.to_string().as_bytes(), false)?;
     }
     // After the lock: the files are the new version's, whatever these commands do.
     let after = &prepared.after;

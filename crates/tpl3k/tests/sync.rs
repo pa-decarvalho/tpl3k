@@ -633,6 +633,18 @@ fn a_secret_comes_from_the_environment_and_is_never_stored() {
     // Changed, the file untouched: written again.
     with_token(&p, Some("s2"), &["sync", "--no-input"], 0);
     assert_eq!(read(&p, ".env"), "TOKEN=s2\n");
+    // The lock shows another hash, nothing to guess the secret from (#242); this machine
+    // knows the real one.
+    let lock = read(&p, ".tpl3k/project.lock");
+    assert!(
+        !lock.contains(&tpl3k_core::plan::hash(b"TOKEN=s2\n")),
+        "{lock}"
+    );
+    let out = with_token(&p, None, &["status"], 0);
+    assert!(out.contains("1 generated files, 1 unchanged."), "{out}");
+    fs::write(p.join(".env"), "TOKEN=s2\nX=1\n").unwrap();
+    assert!(with_token(&p, None, &["status"], 0).contains("changed   .env"));
+    fs::write(p.join(".env"), "TOKEN=s2\n").unwrap();
     // Never an --answer nor in the manifest, which is committed.
     let shared = read(&p, ".tpl3k/project.toml").replace("[shared]", "[shared]\ntoken = \"x\"");
     fs::write(p.join(".tpl3k/project.toml"), &shared).unwrap();
