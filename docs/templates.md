@@ -317,7 +317,9 @@ A full example: [Several templates](several-templates.md).
   (Jinja2's but `center`, `filesizeformat`, `forceescape`, `random`,
   `striptags`, `truncate`, `urlize`, `wordcount`, `wordwrap`, `xmlattr`), with
   `tojson` and `urlencode`. Python's methods work as in a Copier template:
-  `{{ url.rstrip('/') }}`, `.startswith()`, `.split()`, `.items()`. Nothing
+  `{{ url.rstrip('/') }}`, `.startswith()`, `.split()`, `.items()`; as in
+  Jinja2, `{{ cfg.get('port') }}` without such a key writes `None`: give it a
+  default, `.get('port', 8080)`. Nothing
   that changes from one render to the next (`random`, today's date): a sync
   renders a file's last version again to merge it.
 - File and folder names are always rendered: `src/{{ package_name }}/`.
