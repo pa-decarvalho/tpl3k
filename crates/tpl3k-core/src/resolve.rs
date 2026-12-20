@@ -169,8 +169,13 @@ pub fn normalize(q: &Question, value: toml::Value) -> toml::Value {
         // ponytail: a whole number past 2^53 loses its last digits; no template asks for one.
         #[allow(clippy::cast_precision_loss)]
         (QuestionType::Float, toml::Value::Integer(n)) => toml::Value::Float(*n as f64),
+        // Read as TOML reads a number: `1_000.5` too.
         (QuestionType::Float, toml::Value::String(s)) => {
-            s.trim().parse().map_or(value, toml::Value::Float)
+            let number = toml::from_str::<toml::Table>(&format!("v = {s}"));
+            match number.ok().and_then(|mut t| t.remove("v")) {
+                Some(n @ (toml::Value::Float(_) | toml::Value::Integer(_))) => normalize(q, n),
+                _ => value,
+            }
         }
         _ => value,
     }
@@ -346,7 +351,16 @@ default = ["a"]
         assert_eq!(ratio("").unwrap(), toml::Value::Float(1.0));
         assert_eq!(ratio("ratio = 0.5").unwrap(), toml::Value::Float(0.5));
         assert_eq!(ratio("ratio = 2").unwrap(), toml::Value::Float(2.0));
-        // An `--answer` keeps `0.25` as written.
+        // The default is a float once the template loads: compared alike to a typed `1`.
+        assert_eq!(
+            spec.questions["ratio"].default,
+            Some(toml::Value::Float(1.0))
+        );
+        // An `--answer` keeps `0.25` (or TOML's `1_000.5`) as written.
+        assert_eq!(
+            ratio("ratio = \"1_000.5\"").unwrap(),
+            toml::Value::Float(1000.5)
+        );
         assert_eq!(ratio("ratio = \"0.25\"").unwrap(), toml::Value::Float(0.25));
         for bad in [
             "ratio = nan",

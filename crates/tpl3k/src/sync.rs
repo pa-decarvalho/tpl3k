@@ -433,7 +433,11 @@ pub fn prepare_from(
                 // Not the manifest's own answer (its comment stays); one put back to its default
                 // is removed: the project follows the template's again.
                 for (name, value) in &typed[index] {
+                    // `"0.5"` written by an `--answer` and `0.5` typed back are the same.
+                    let q = &spec.questions[name];
                     let manifest = layer.answers.get(name);
+                    let manifest = manifest.map(|m| resolve::normalize(q, m.clone()));
+                    let manifest = manifest.as_ref();
                     let default = spec.questions[name].default.as_ref() == Some(value);
                     if manifest != Some(value) && !(default && manifest.is_none()) {
                         asked.push((name.clone(), value.clone(), default));

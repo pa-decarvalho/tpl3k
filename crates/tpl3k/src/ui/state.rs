@@ -251,8 +251,9 @@ impl<'a> Form<'a> {
                 }
                 (true, None) => self.given.get(name).cloned().or_else(|| q.default.clone()),
             };
+            // As a sync sees it (`resolve_answers`): `"0.5"` from an `--answer` is a number.
             if let Some(value) = value {
-                answers.insert(name.clone(), value);
+                answers.insert(name.clone(), tpl3k_core::resolve::normalize(q, value));
             }
         }
         shown
@@ -654,7 +655,7 @@ fn parse(f: &Field, folder: bool, text: &str) -> Result<toml::Value, String> {
 /// project.
 fn check(f: &Field, folder: bool, value: &toml::Value) -> Result<(), String> {
     if !folder {
-        // A float's whole number (its default `1`, say) as a sync takes it.
+        // `"0.5"` from an `--answer` as a sync takes it.
         let value = tpl3k_core::resolve::normalize(f.q, value.clone());
         return tpl3k_core::resolve::check(f.name, f.q, &value).map_err(|e| e.to_string());
     }
@@ -852,7 +853,7 @@ default = {}
         assert!(
             matches!(&form.mode, Mode::Edit { error: Some(why), .. } if why.contains("not a number"))
         );
-        press(&mut form, &[KeyCode::Backspace, KeyCode::Backspace]);
+        press(&mut form, &[KeyCode::Backspace; 4]);
         press(&mut form, &typed("0.5"));
         press(&mut form, &[KeyCode::Enter]);
         assert_eq!(form.answers().get("ratio"), Some(&0.5.into()));

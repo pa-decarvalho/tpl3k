@@ -398,6 +398,8 @@ impl TemplateSpec {
         })?;
         for (name, q) in &mut spec.questions {
             q.split_labels().map_err(|e| question(name, &e))?;
+            // A `float`'s `default = 1` as the answers take it, `1.0`: compared alike.
+            q.default = q.default.take().map(|d| crate::resolve::normalize(q, d));
         }
         for (name, q) in &spec.questions {
             if matches!(q.kind, QuestionType::Choice | QuestionType::Multichoice)
@@ -430,7 +432,7 @@ impl TemplateSpec {
                 crate::render::check_syntax(when).map_err(|e| question(name, &e))?;
             }
             if let Some(default) = &q.default {
-                crate::resolve::check(name, q, &crate::resolve::normalize(q, default.clone()))
+                crate::resolve::check(name, q, default)
                     .map_err(|e| question(name, &format!("its default: {e}")))?;
             }
         }
