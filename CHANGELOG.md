@@ -1,3 +1,19 @@
+# [0.17.0](https://github.com/pa-decarvalho/tpl3k/compare/0.16.0...0.17.0) - 2026-12-20
+
+### 🚀 Features
+
+- Python's methods and urlencode in templates (#244) [_(258dc373)_](https://github.com/pa-decarvalho/tpl3k/commit/258dc3735b99020b940f42cc7ac75570a56ff644)
+
+- secret questions, never in the manifest nor the lock (#240) [_(af421648)_](https://github.com/pa-decarvalho/tpl3k/commit/af4216489a55fc6a7f5f78e21fed9ba2aed44dad)
+
+- fewer, more consistent commands (#238) [_(36eafdc4)_](https://github.com/pa-decarvalho/tpl3k/commit/36eafdc443ddbdd915a775dbadb6ae94017ca57e)
+
+### 🐛 Bug Fixes
+
+- an owner on a path only another layer renders is a warning (#245) [_(3d7c1a4b)_](https://github.com/pa-decarvalho/tpl3k/commit/3d7c1a4bcfb4cc1720ac45794f00e24b7fff7c1f)
+
+- the lock shows a hash a secret cannot be guessed from (#243) [_(24d47299)_](https://github.com/pa-decarvalho/tpl3k/commit/24d47299a414256dafb618a156759d5d95eafa57)
+
 # [0.16.0](https://github.com/pa-decarvalho/tpl3k/compare/0.15.0...0.16.0) - 2026-12-20
 
 ### 🚀 Features
