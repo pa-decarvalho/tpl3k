@@ -85,6 +85,16 @@ pub enum Error {
     )]
     MissingAnswer(String),
 
+    #[error("no answer for the secret {0:?}")]
+    #[diagnostic(
+        code(tpl3k::answer::secret),
+        help(
+            "set {}, or answer it in a terminal",
+            crate::model::Question::secret_var(.0)
+        )
+    )]
+    MissingSecret(String),
+
     #[error("invalid answer for {name:?}: {reason}")]
     #[diagnostic(code(tpl3k::answer::invalid))]
     InvalidAnswer { name: String, reason: String },

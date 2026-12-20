@@ -585,3 +585,78 @@ fn a_template_whose_tpl3k_is_a_link_is_refused() {
     tpl3k_code(&project, &["sync"], 1);
     assert!(!project.join("a").exists());
 }
+
+/// With `TPL3K_SECRET_TOKEN`, when given.
+fn with_token(dir: &Path, token: Option<&str>, args: &[&str], code: i32) -> String {
+    let mut cmd = Command::cargo_bin("tpl3k").unwrap();
+    cmd.current_dir(dir)
+        .args(args)
+        .env_remove("TPL3K_SECRET_TOKEN");
+    if let Some(token) = token {
+        cmd.env("TPL3K_SECRET_TOKEN", token);
+    }
+    let out = cmd.assert().code(code);
+    let out = out.get_output();
+    String::from_utf8_lossy(&[&out.stdout[..], &out.stderr[..]].concat()).into_owned()
+}
+
+#[test]
+fn a_secret_comes_from_the_environment_and_is_never_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
+    fs::create_dir_all(d.join("tpl/template")).unwrap();
+    fs::write(
+        d.join("tpl/.tpl3k/template.toml"),
+        "[template]\nname = \"t\"\n[questions.token]\ntype = \"string\"\nsecret = true\nvalidate = \"^s\"\n",
+    )
+    .unwrap();
+    fs::write(d.join("tpl/template/.env.j2"), "TOKEN={{ token }}\n").unwrap();
+    let p = d.join("p");
+    fs::create_dir_all(&p).unwrap();
+    with_token(&p, Some("s3cr3t"), &["init", "../tpl"], 0);
+    assert_eq!(read(&p, ".env"), "TOKEN=s3cr3t\n");
+    // Nowhere but the file it renders: not the manifest, the lock nor the cache.
+    let stored = walkdir(&p.join(".tpl3k"));
+    assert!(!stored.iter().any(|c| c.contains("s3cr3t")), "{stored:?}");
+    assert!(with_token(&p, Some("s3cr3t"), &["sync", "--no-input"], 0).contains("Up to date."));
+    // Unknown without a terminal: refused, never its default, which would replace it.
+    let out = with_token(&p, None, &["sync", "--no-input"], 1);
+    assert!(out.contains("TPL3K_SECRET_TOKEN"), "{out}");
+    assert_eq!(read(&p, ".env"), "TOKEN=s3cr3t\n");
+    // Refused, never shown: a CI's log keeps it.
+    let out = with_token(&p, Some("zzq9"), &["sync", "--no-input"], 1);
+    assert!(
+        out.contains("the secret does not match") && !out.contains("zzq9"),
+        "{out}"
+    );
+    // Changed, the file untouched: written again.
+    with_token(&p, Some("s2"), &["sync", "--no-input"], 0);
+    assert_eq!(read(&p, ".env"), "TOKEN=s2\n");
+    // Never an --answer nor in the manifest, which is committed.
+    let shared = read(&p, ".tpl3k/project.toml").replace("[shared]", "[shared]\ntoken = \"x\"");
+    fs::write(p.join(".tpl3k/project.toml"), &shared).unwrap();
+    with_token(&p, Some("s3cr3t"), &["sync", "--no-input"], 1);
+    let q = d.join("q");
+    fs::create_dir_all(&q).unwrap();
+    for no_sync in ["--no-input", "--no-sync"] {
+        let args = ["init", "../tpl", "-a", "token=x", no_sync];
+        let out = with_token(&q, Some("s3cr3t"), &args, 1);
+        assert!(out.contains("TPL3K_SECRET_TOKEN"), "{out}");
+        assert!(!q.join(".tpl3k/project.toml").exists());
+    }
+}
+
+/// Every file's text under `dir`.
+fn walkdir(dir: &Path) -> Vec<String> {
+    let mut texts = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            texts.extend(walkdir(&path));
+        } else {
+            texts.push(String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned());
+        }
+    }
+    texts
+}

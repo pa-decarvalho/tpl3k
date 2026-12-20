@@ -110,6 +110,16 @@ impl Question {
             .map_or_else(|| choice.to_string(), str::to_owned)
     }
 
+    /// The environment variable that gives the secret `name` (#166): `db-password` gives
+    /// `TPL3K_SECRET_DB_PASSWORD`, a name a shell can set.
+    pub fn secret_var(name: &str) -> String {
+        let name = name.chars().map(|c| match c.is_ascii_alphanumeric() {
+            true => c.to_ascii_uppercase(),
+            false => '_',
+        });
+        format!("TPL3K_SECRET_{}", name.collect::<String>())
+    }
+
     /// A table the screen never asks: given in the project's manifest.
     pub fn is_free_table(&self) -> bool {
         self.kind == QuestionType::Table && self.fields.is_empty()
@@ -158,6 +168,12 @@ impl Question {
         // The editor shows no placeholder: it would be lost without a word.
         if self.placeholder.is_some() && self.multiline {
             return Some("placeholder or multiline, not both".into());
+        }
+        if self.secret && (self.kind != QuestionType::String || self.multiline) {
+            return Some("a secret is a `string` of one line".into());
+        }
+        if field && self.secret {
+            return Some("a field cannot be secret".into());
         }
         if !self.fields.is_empty() && ![table, list].contains(&self.kind) {
             return Some("fields are for a table or a list".into());
@@ -249,6 +265,10 @@ pub struct Question {
     pub multiline: bool,
     /// Rendered with the answers before it: the question is asked only when it gives `true`.
     pub when: Option<String>,
+    /// A `string` typed masked, never stored: given by `TPL3K_SECRET_<NAME>` or asked at each
+    /// sync (#166).
+    #[serde(default)]
+    pub secret: bool,
     /// A `table`'s keys, or each item's of a `list` (a list of tables): each a question
     /// (#232). A table without them is never asked.
     #[serde(default)]

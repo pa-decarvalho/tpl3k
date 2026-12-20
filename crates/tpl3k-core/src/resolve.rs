@@ -150,6 +150,10 @@ pub fn resolve_answers(
         }
         let value = match (answers.get(name).or_else(|| shared.get(name)), &q.default) {
             (Some(v), _) => v.clone(),
+            // Never stored, so unknown at each sync: its default would replace what it rendered.
+            (None, _) if q.secret => {
+                ask(name, q).ok_or_else(|| Error::MissingSecret(name.clone()))?
+            }
             (None, Some(default)) if !ask_defaults => default.clone(),
             (None, default) => ask(name, q)
                 .or_else(|| default.clone())
@@ -262,7 +266,13 @@ pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error>
     if let (Some(re), Some(s)) = (&q.validate, value.as_str()) {
         // Checked by TemplateSpec::parse.
         if !regex::Regex::new(re).expect("valid regex").is_match(s) {
-            return invalid(format!("{s:?} does not match {re}"));
+            // A secret's text is never shown, in a CI's log neither.
+            let s = if q.secret {
+                "the secret".into()
+            } else {
+                format!("{s:?}")
+            };
+            return invalid(format!("{s} does not match {re}"));
         }
     }
     Ok(())
@@ -486,6 +496,9 @@ default = 1
             "type = \"table\"\n[questions.x.fields.a]\ntype = \"int\"\nwhen = \"true\"\n",
             "type = \"table\"\ndefault = {}\n[questions.x.fields.a]\ntype = \"int\"\n",
             "type = \"table\"\n[questions.x.fields.a]\ntype = \"int\"\ndefault = \"x\"\n",
+            "type = \"int\"\nsecret = true\ndefault = 1\n",
+            "type = \"string\"\nsecret = true\nmultiline = true\ndefault = \"\"\n",
+            "type = \"table\"\n[questions.x.fields.a]\ntype = \"string\"\nsecret = true\ndefault = \"\"\n",
         ] {
             let r = TemplateSpec::parse(&format!("{question}{bad}"));
             assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{bad}");

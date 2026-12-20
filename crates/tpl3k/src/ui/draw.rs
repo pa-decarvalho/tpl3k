@@ -381,7 +381,7 @@ fn popup(frame: &mut Frame, body: Rect, form: &mut Form) {
             "items"
         }
         Mode::Edit { text, error } => {
-            lines.extend(typed_lines(text));
+            lines.extend(typed_lines(text, field.q.secret));
             if let Some(why) = error {
                 lines.push(Line::default());
                 lines.push(Line::styled(why.clone(), fg(RED)));
@@ -421,7 +421,7 @@ fn popup(frame: &mut Frame, body: Rect, form: &mut Form) {
                 match (items.get(i), typing.as_ref().filter(|_| here)) {
                     (_, Some(buffer)) => {
                         spans.push(number);
-                        spans.extend(typed_lines(buffer).remove(0).spans);
+                        spans.extend(typed_lines(buffer, false).remove(0).spans);
                     }
                     (Some(item), None) => {
                         spans.extend([number, Span::styled(item.clone(), fg(CHROME))])
@@ -470,10 +470,17 @@ fn popup(frame: &mut Frame, body: Rect, form: &mut Form) {
     );
 }
 
-/// A text being typed, by line, the cursor where it is.
-fn typed_lines(text: &TextArea) -> Vec<Line<'static>> {
+/// A text being typed, by line, the cursor where it is; `secret`: each character a dot.
+fn typed_lines(text: &TextArea, secret: bool) -> Vec<Line<'static>> {
     let DataCursor(row, col) = text.cursor();
     let line = |(i, l): (usize, &String)| {
+        let dots;
+        let l = if secret {
+            dots = "•".repeat(l.chars().count());
+            &dots
+        } else {
+            l
+        };
         if i != row {
             return Line::styled(l.clone(), fg(CHROME));
         }
@@ -531,6 +538,9 @@ fn answer(f: &Field) -> Span<'static> {
         let hint = f.q.placeholder.clone().unwrap_or_else(|| "—".into());
         return Span::styled(hint, fg(DIM).add_modifier(Modifier::ITALIC));
     }
+    if f.q.secret {
+        return Span::styled(SECRET, fg(CHROME));
+    }
     let style = if f.q.default.as_ref() == Some(&f.value) {
         fg(CHROME)
     } else {
@@ -540,8 +550,12 @@ fn answer(f: &Field) -> Span<'static> {
     Span::styled(cell_text(f.q, &f.value), style)
 }
 
+/// A secret's answer or default, as shown: never its text.
+const SECRET: &str = "••••••";
+
 fn default(q: &Question) -> String {
     match &q.default {
+        Some(toml::Value::String(s)) if q.secret && !s.is_empty() => SECRET.into(),
         None => "—".into(),
         Some(toml::Value::String(s)) if s.is_empty() => "\"\"".into(),
         Some(toml::Value::Array(a)) if a.is_empty() => "[]".into(),

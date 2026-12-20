@@ -516,6 +516,23 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   and is not frozen in the project. A question without a default is a comment
   too, marked `required`: `sync` asks it (not a table), or fails with
   `--no-input`.
+  A secret question (#166), as Terraform's `sensitive` variables and
+  `TF_VAR_<name>`: a `string` of one line, typed masked (dots in the screen,
+  inquire's `Password` without it), never stored: not the manifest, the lock
+  nor the cache (a file the secret changes, found by rendering again with a
+  stand-in, is no base: a Git layer's base is rendered again from its locked
+  commit with it; a changed secret or a folder template leaves none, a file
+  changed on both sides is a conflict). An invalid secret is refused without
+  its text; an `[exports]` value holding one is a warning. Each sync takes it from
+  `TPL3K_SECRET_<NAME>` (a character a shell cannot write as `_`), else asks it
+  in a terminal (once per run: `init` in another folder), else stops: its default
+  never stands in, it would replace what it rendered. The prefix is fixed: a
+  template cannot read another variable (`AWS_SECRET_ACCESS_KEY`). Refused as
+  an `--answer` or in the manifest (committed, the shell's history). Rejected:
+  kept in the cache (a third copy on disk, in Docker contexts and backups);
+  Copier's default when unknown; `TPL3K_ANSWER_<NAME>` for every question, a
+  second way to do what `--answer` does (which closes #161: `-a name=$VAR`).
+  Encrypted files (Ansible Vault, SOPS): #241.
   Tables with fields and lists of tables (#232, points 7 and 8 of #200): a
   `table` or a `list` with `fields`, each a question, checked as one (a
   field's default fills a gap in an answer; a key of no field is refused).

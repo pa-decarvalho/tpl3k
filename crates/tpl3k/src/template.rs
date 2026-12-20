@@ -8,7 +8,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use inquire::validator::Validation;
-use inquire::{Confirm, CustomType, Editor, MultiSelect, Select, Text};
+use inquire::{
+    Confirm, CustomType, Editor, MultiSelect, Password, PasswordDisplayMode, Select, Text,
+};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{self, FileEntry, Question, QuestionType, TemplateSpec, Tree};
 
@@ -210,6 +212,22 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
             answered(name, prompt.with_predefined_text(text).prompt())?
                 .trim_end_matches(['\n', '\r'])
                 .into()
+        }
+        // Masked; Enter on nothing keeps the default, as a text filled in with it would.
+        QuestionType::String if q.secret => {
+            let help = match default {
+                Some(_) => format!("{help} (Enter alone: the default)"),
+                None => help.to_owned(),
+            };
+            let prompt = Password::new(name)
+                .with_help_message(help.trim_start())
+                .with_display_mode(PasswordDisplayMode::Masked)
+                .without_confirmation();
+            let typed = answered(name, prompt.prompt())?;
+            if typed.is_empty() && default.is_some() {
+                return default.cloned();
+            }
+            typed.into()
         }
         QuestionType::String => {
             // Filled in as text to edit: the field can still be emptied.

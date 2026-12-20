@@ -1,7 +1,7 @@
 //! `tpl3k sync`: renders the manifest's layers, plans against the lock and the project, then
 //! applies the plan. `apply` is the only code that writes into the project.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -28,6 +28,24 @@ impl std::fmt::Display for Cancelled {
 impl std::error::Error for Cancelled {}
 impl miette::Diagnostic for Cancelled {}
 
+/// A secret in the manifest or an `--answer`: `init` then writes no manifest that holds it.
+#[derive(Debug)]
+pub struct SecretGiven(String);
+
+impl std::fmt::Display for SecretGiven {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let (name, var) = (&self.0, Question::secret_var(&self.0));
+        write!(
+            f,
+            "{name:?} is a secret: not in the manifest nor an --answer, which it keeps; \
+             set {var}, or answer it in a terminal"
+        )
+    }
+}
+
+impl std::error::Error for SecretGiven {}
+impl miette::Diagnostic for SecretGiven {}
+
 /// Everything a sync works from, and its plan: `sync` applies it, `diff` and `check` only
 /// read it.
 pub struct Prepared {
@@ -47,6 +65,11 @@ pub struct Prepared {
     messages: Vec<String>,
     /// The conflicts fixed by hand since the last sync, closed (`close_fixed`).
     pub resolved: Vec<String>,
+    /// By layer name: its secret answers, never stored, for its bases rebuilt and kept out of
+    /// the cache.
+    secrets: BTreeMap<String, toml::Table>,
+    /// The hashes of the rendered files a secret changes: never kept in the cache.
+    secret_files: BTreeSet<String>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -88,6 +111,25 @@ type Asked = Vec<(String, toml::Value, bool)>;
 /// The manifest and the lock, from the project's root.
 pub const MANIFEST: &str = ".tpl3k/project.toml";
 pub const LOCK: &str = ".tpl3k/project.lock";
+/// The secrets answered in this run, by layer: a second sync in it (`init` in a folder chosen
+/// on the screen) does not ask them again. Never written.
+static ANSWERED: std::sync::Mutex<BTreeMap<String, toml::Table>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// A layer's secrets known without asking (#166): `TPL3K_SECRET_<NAME>`, else answered in this
+/// run. Never stored.
+fn known_secrets(spec: &tpl3k_core::model::TemplateSpec, layer: &str) -> toml::Table {
+    let answered = ANSWERED.lock().expect("not poisoned");
+    let answered = answered.get(layer);
+    let secrets = spec.questions.iter().filter(|(_, q)| q.secret);
+    let value = |name: &String| match std::env::var(Question::secret_var(name)) {
+        Ok(value) => Some(value.into()),
+        Err(_) => answered?.get(name).cloned(),
+    };
+    secrets
+        .filter_map(|(name, _)| Some((name.clone(), value(name)?)))
+        .collect()
+}
 
 /// A folder's real path, also when it is not created yet (`init`): its first existing
 /// parent's, then the rest.
@@ -294,6 +336,13 @@ pub fn prepare_from(
         sources.push((version, commit, spec, files));
     }
     let shared = &manifest.manifest().shared;
+    // The manifest is committed: a secret has no place there (an `--answer` writes it there).
+    for (layer, (_, _, spec, _)) in layers.iter().zip(&sources) {
+        let secret = |name: &&String| spec.questions.get(*name).is_some_and(|q| q.secret);
+        if let Some(name) = shared.keys().chain(layer.answers.keys()).find(secret) {
+            return Err(SecretGiven(name.clone()).into());
+        }
+    }
     // A layer generated for the first time asks every question, as `init` and `add` do.
     let first: Vec<bool> = layers
         .iter()
@@ -319,6 +368,7 @@ pub fn prepare_from(
             let (version, _, spec, _) = &sources[index];
             let mut given = shared.clone();
             given.extend(layer.answers.clone());
+            given.extend(known_secrets(spec, layer.name()));
             // A layer generated before: the questions its lock has an answer for get what a
             // sync gives them, the manifest's answer, else the template's default, else the
             // lock's. Shown filled in (seen) by `upgrade`, else not: only the new ones are
@@ -373,7 +423,7 @@ pub fn prepare_from(
         folder: new_project.then(|| root.display().to_string()),
         color: git.color,
     };
-    let (rendered, before, mut after, hooks, messages) = 'screen: loop {
+    let (rendered, before, mut after, hooks, messages, secrets, secret_files) = 'screen: loop {
         if !pages.is_empty() {
             let given: Vec<_> = pages.iter().map(|p| typed[p.layer].clone()).collect();
             let Some(filled) = crate::ui::ask(&pages, &given, &at).into_diagnostic()? else {
@@ -390,7 +440,8 @@ pub fn prepare_from(
         // Every layer is rendered, even with `only`: a collision with another one is found.
         let mut rendered = Vec::new();
         let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
-        let mut messages = Vec::new();
+        let (mut messages, mut secrets) = (Vec::new(), BTreeMap::new());
+        let mut secret_files = BTreeSet::new();
         // The exports of the layers rendered so far, by name.
         let mut exported = toml::Table::new();
         for (index, layer) in layers.iter().enumerate() {
@@ -403,7 +454,8 @@ pub fn prepare_from(
             // error ends the sync, as without a screen.
             let page = shown.filter(|_| (first || review(index)) && !typed[index].is_empty());
             let answers = loop {
-                let mut given = layer.answers.clone();
+                let mut given = known_secrets(spec, layer.name());
+                given.extend(layer.answers.clone());
                 given.extend(kept[index].clone());
                 if shown.is_some() {
                     given.extend(typed[index].clone());
@@ -416,7 +468,12 @@ pub fn prepare_from(
                         template::ask(name, q)
                     };
                     // The default kept goes not to the manifest: the project follows the template's.
-                    if let Some(v) = value.as_ref().filter(|v| q.default.as_ref() != Some(*v)) {
+                    // A secret is kept even as its default: not asked again when the screen
+                    // reopens (never written: below).
+                    if let Some(v) = value
+                        .as_ref()
+                        .filter(|v| q.secret || q.default.as_ref() != Some(*v))
+                    {
                         prompted.push((name.to_owned(), v.clone()));
                     }
                     value
@@ -469,7 +526,36 @@ pub fn prepare_from(
                     }
                 }
             }
+            // A secret goes neither to the manifest nor to the lock.
+            let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
+            asked.retain(|(name, _, _)| !secret(name));
+            let layer_secrets: toml::Table = answers
+                .iter()
+                .filter(|(name, _)| secret(name))
+                .map(|(n, v)| (n.clone(), v.clone()))
+                .collect();
             let (tree, exports) = render::render(spec, files, &answers, &exported)?;
+            if !layer_secrets.is_empty() {
+                // The files a secret changes: rendered again with a stand-in, they differ.
+                let mut stand_in = answers.clone();
+                for name in layer_secrets.keys() {
+                    stand_in.insert(name.clone(), "\u{1}tpl3k-secret\u{1}".into());
+                }
+                let other = render::render(spec, files, &stand_in, &exported)?;
+                let differ = |(path, e): (&String, &tpl3k_core::model::FileEntry)| {
+                    let same = other.0.get(path).is_some_and(|o| o.content == e.content);
+                    (!same).then(|| plan::hash(&e.content))
+                };
+                secret_files.extend(tree.iter().filter_map(differ));
+                if other.1 != exports {
+                    eprintln!(
+                        "warning: {}: an [exports] value holds a secret: the lock, which is \
+                         committed, keeps it",
+                        layer.name()
+                    );
+                }
+            }
+            secrets.insert(layer.name().to_owned(), layer_secrets);
             let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
                 layer: layer.name().to_owned(),
                 src: layer.src.clone(),
@@ -526,14 +612,29 @@ pub fn prepare_from(
                 src: layer.src.clone(),
                 resolved_version: version.clone(),
                 commit: commit.clone(),
-                answers,
+                answers: answers
+                    .into_iter()
+                    .filter(|(name, _)| !secret(name))
+                    .collect(),
                 exports,
             };
             rendered.push((spec, tree, lock_layer, asked, files));
         }
-        break (rendered, before, after, hooks, messages);
+        break (
+            rendered,
+            before,
+            after,
+            hooks,
+            messages,
+            secrets,
+            secret_files,
+        );
     };
 
+    ANSWERED
+        .lock()
+        .expect("not poisoned")
+        .extend(secrets.clone());
     let targets: Vec<_> = rendered
         .iter()
         .map(|(spec, tree, layer, _, _)| Target {
@@ -593,20 +694,23 @@ pub fn prepare_from(
             .iter()
             .map(|l| (l.name.clone(), l.exports.clone().into()))
             .collect();
+        // Its secrets, as just answered: the lock has none.
+        let mut answers = locked.answers.clone();
+        answers.extend(secrets.get(&locked.name).cloned().unwrap_or_default());
         let rebuilt = (|| -> Result<Tree> {
             // The commit being synced: already read.
             let synced = rendered.iter().find(|(_, _, layer, _, _)| {
                 layer.src == locked.src && layer.commit.as_ref() == Some(commit)
             });
             if let Some((spec, _, _, _, files)) = synced {
-                return Ok(render::render(spec, files, &locked.answers, &earlier)?.0);
+                return Ok(render::render(spec, files, &answers, &earlier)?.0);
             }
             let repo = git.repo(&root, &locked.src)?;
             if !repo.has(commit) {
                 repo.fetch()?;
             }
             let (spec, files) = repo.read(commit)?;
-            Ok(render::render(&spec, &files, &locked.answers, &earlier)?.0)
+            Ok(render::render(&spec, &files, &answers, &earlier)?.0)
         })();
         match rebuilt {
             Ok(tree) => {
@@ -684,6 +788,8 @@ pub fn prepare_from(
         after,
         messages,
         resolved,
+        secrets,
+        secret_files,
     })
 }
 
@@ -822,8 +928,22 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
         eprintln!("warning: {e:?}");
     }
     let rendered = prepared.rendered.iter().flat_map(|(tree, _)| tree.values());
-    // The composed files (append) are bases too.
-    for content in rendered.map(|e| &e.content).chain(&plan.composed) {
+    // The composed files (append) are bases too. One with a secret is not kept: a Git layer's
+    // is rendered again with it (`prepare`).
+    // ponytail: a composed file's secret searched as text; a short one keeps more out.
+    let secrets = prepared.secrets.values().flat_map(|t| t.values());
+    let secrets: Vec<_> = secrets
+        .filter_map(|v| v.as_str())
+        .filter(|v| !v.is_empty())
+        .collect();
+    let has_secret = |content: &[u8]| {
+        secrets
+            .iter()
+            .any(|s| content.windows(s.len()).any(|w| w == s.as_bytes()))
+    };
+    let rendered = rendered.filter(|e| !prepared.secret_files.contains(&plan::hash(&e.content)));
+    let composed = plan.composed.iter().filter(|c| !has_secret(c));
+    for content in rendered.map(|e| &e.content).chain(composed) {
         let blob = root.join(CACHE).join(blob_name(&plan::hash(content)));
         if !blob.exists()
             && let Err(e) = write_atomic(&blob, content, false)
