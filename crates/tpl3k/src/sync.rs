@@ -80,10 +80,20 @@ type Hidden = BTreeMap<String, (String, String)>;
 const HIDDEN: &str = ".tpl3k/cache/hidden.toml";
 
 fn read_hidden(root: &Path) -> Hidden {
-    // ponytail: unreadable, as missing: a fresh clone; its files that hold a secret then count
-    // as changed locally.
-    let text = fs::read_to_string(root.join(HIDDEN)).unwrap_or_default();
-    let table: toml::Table = toml::from_str(&text).unwrap_or_default();
+    // Missing: a fresh clone; its files that hold a secret are known again from their
+    // template (`prepare`), else count as changed locally.
+    let path = root.join(HIDDEN);
+    let text = match fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        read => read.unwrap_or_else(|e| {
+            eprintln!("warning: cannot read {}: {e}", path.display());
+            String::new()
+        }),
+    };
+    let table: toml::Table = toml::from_str(&text).unwrap_or_else(|e| {
+        eprintln!("warning: cannot read {}: {e}", path.display());
+        toml::Table::new()
+    });
     let pair = |(path, v): (String, toml::Value)| {
         let [real, shown] = v.as_array()?.as_slice() else {
             return None;
@@ -711,7 +721,7 @@ pub fn prepare_from(
     }
     // Missing bases of a Git layer: rendered again from the locked commit, answers and the
     // earlier layers' exports.
-    let mut old_trees = BTreeMap::new();
+    let (mut old_trees, mut revealed) = (BTreeMap::new(), Vec::new());
     for (index, locked) in old.layers.iter().enumerate() {
         if !is_git(&locked.src) {
             continue;
@@ -732,24 +742,49 @@ pub fn prepare_from(
             .collect();
         // Its secrets, as just answered: the lock has none.
         let mut answers = locked.answers.clone();
-        answers.extend(secrets.get(&locked.name).cloned().unwrap_or_default());
-        let rebuilt = (|| -> Result<Tree> {
+        let layer_secrets = secrets.get(&locked.name).cloned().unwrap_or_default();
+        // The lock shows a hidden file's hash with a stand-in (#242): rendered so too, to know it
+        // without `HIDDEN` (a fresh clone).
+        let mut stand_ins = answers.clone();
+        for name in layer_secrets.keys() {
+            stand_ins.insert(name.clone(), "\u{1}tpl3k-secret\u{1}".into());
+        }
+        answers.extend(layer_secrets.clone());
+        let rebuilt = (|| -> Result<(Tree, Tree)> {
             // The commit being synced: already read.
             let synced = rendered.iter().find(|(_, _, layer, _, _)| {
                 layer.src == locked.src && layer.commit.as_ref() == Some(commit)
             });
+            let both = |spec, files| -> Result<(Tree, Tree)> {
+                let shown = match layer_secrets.is_empty() {
+                    true => Tree::new(),
+                    false => render::render(spec, files, &stand_ins, &earlier)?.0,
+                };
+                Ok((render::render(spec, files, &answers, &earlier)?.0, shown))
+            };
             if let Some((spec, _, _, _, files)) = synced {
-                return Ok(render::render(spec, files, &answers, &earlier)?.0);
+                return both(spec, files);
             }
             let repo = git.repo(&root, &locked.src)?;
             if !repo.has(commit) {
                 repo.fetch()?;
             }
             let (spec, files) = repo.read(commit)?;
-            Ok(render::render(&spec, &files, &answers, &earlier)?.0)
+            both(&spec, &files)
         })();
         match rebuilt {
-            Ok(tree) => {
+            Ok((tree, shown)) => {
+                for (path, entry) in &tree {
+                    let shown = shown.get(path).map(|e| plan::hash(&e.content));
+                    let real = plan::hash(&entry.content);
+                    let locked = old.files.get(path).map(|f| &f.hash);
+                    if shown
+                        .as_ref()
+                        .is_some_and(|s| Some(s) == locked && *s != real)
+                    {
+                        revealed.push((path.clone(), real));
+                    }
+                }
                 bases.extend(
                     tree.values()
                         .map(|e| (plan::hash(&e.content), e.content.clone())),
@@ -757,6 +792,11 @@ pub fn prepare_from(
                 old_trees.insert(locked.name.as_str(), tree);
             }
             Err(e) => eprintln!("warning: cannot rebuild the bases from {commit}: {e:?}"),
+        }
+    }
+    for (path, real) in revealed {
+        if let Some(file) = old.files.get_mut(&path) {
+            file.hash = real;
         }
     }
     // The files several layers share: their renderings put together again.
@@ -1002,6 +1042,10 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
     };
     let table = hidden.map(pair).collect::<toml::Table>().to_string();
     let path = root.join(HIDDEN);
+    if !table.is_empty() {
+        // Never next to the lock in Git: the real hashes are what the lock hides.
+        ignore_local(root)?;
+    }
     if fs::read_to_string(&path).unwrap_or_default() != table {
         write_atomic(&path, table.as_bytes(), false)?;
     }

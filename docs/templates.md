@@ -167,8 +167,10 @@ the lock keeps it) or a hook's command, is the template's to keep private.
 The lock does not show the hash of a file a secret changes, which could let
 someone guess a weak secret: it shows the hash of that file rendered with a
 stand-in. The real one stays on this machine (`.tpl3k/cache/hidden.toml`),
-for `status` and the next sync; a fresh clone, without it, sees that file as
-changed locally.
+for `status` and the next sync. Without it (a fresh clone), `status` sees
+that file as changed locally; a sync finds the real hash again from a Git
+template. A file several layers write together (`append`) still shows its
+real hash.
 
 The files a secret changes are not kept in `.tpl3k/cache`: to merge them, a
 sync renders their last version again from the template's locked commit,

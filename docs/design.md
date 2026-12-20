@@ -526,7 +526,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   its text; an `[exports]` value holding one is a warning. The lock shows the
   hash of such a file rendered with a stand-in, the real one is kept in
   `.tpl3k/cache/hidden.toml` and put back when the lock is read (#242): the
-  plan never sees the difference. Rejected: planning with the stand-in in the
+  plan never sees the difference. Without the table, a Git layer's base
+  rebuilt from its locked commit is also rendered with the stand-in, which
+  finds the real hash again. Not covered: a file several layers compose. Rejected: planning with the stand-in in the
   file (finding the secret's text back in a local file is fragile: short
   secrets, edits on its line, two layers with one name). Each sync takes it from
   `TPL3K_SECRET_<NAME>` (a character a shell cannot write as `_`), else asks it
