@@ -148,6 +148,8 @@ $ tpl3k --trust init gh:pa-decarvalho/tpl3k-template-example \
     -a project_name=my-app -a tpl3k-template-example-ci.coverage=80
 ```
 
+![tpl3k init of two templates: the questions' screen, a tab each, then the files written](assets/init.gif)
+
 A layer's answer wins over `[shared]`, also one from the file over an
 `--answer` without a prefix.
 
@@ -166,6 +168,8 @@ $ tpl3k outdated     # which templates have a newer version
 $ tpl3k upgrade      # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
+
+![tpl3k upgrade of a layer from 1.0.0 to 1.1.0: its new question in the screen, then its migration](assets/upgrade.gif)
 
 `tpl3k diff` shows what a sync would write, `tpl3k sync --dry-run` the plan;
 `tpl3k upgrade --latest` goes past the range, to the newest release.
