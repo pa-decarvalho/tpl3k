@@ -791,8 +791,11 @@ manifest:
 owner = "python"   # only this layer writes it; the others' rendering is dropped
 ```
 
-- An `owner` naming a layer that does not exist, or that does not render the
-  path, is an error. On a glob, it settles only the matched paths that
+- An `owner` naming a layer that does not exist, or that does not render a
+  path several layers render, is an error. On a path named exactly that only
+  another layer renders, a warning: the sync goes on, that layer writes it
+  (#81: a `when` the user switches must not break the sync, the warning keeps
+  a typo visible). On a glob, it settles only the matched paths that
   several layers render. On an `append` or `deep-merge` file, it gives the
   file to that layer alone instead of sharing it.
 - The project decides, not a template: a template does not know which
