@@ -442,9 +442,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   The screen opens with a templator3000 logo (#220): two lines of half blocks,
   as ratatui's own `RatatuiLogo`, the `0` square not to be read as the `O`.
   The mockups' block letters were left out because they rendered badly in a
-  page; these are text in the terminal. Too narrow for it and the longest
-  template name of the tabs (the header keeps its height from tab to tab):
-  the title on one line, its letters spaced.
+  page; these are text in the terminal. Too narrow or too short for it: the
+  title on one line, its letters spaced.
+  Beside the questions, a panel shows the tab's template (#223): its name, its
+  version (the lock's, then the new one, when it moves), its questions, its
+  source; the table's columns fit their content. Under 100 columns, no panel.
+  The template's name left the header, so the logo fits in 80 columns.
   A text is typed with `ratatui-textarea` (#214), the ratatui organisation's
   continuation of `tui-textarea`, as the editing engine only: the popup draws
   its lines and cursor itself, in the screen's look. A cursor written by hand

@@ -56,6 +56,9 @@ In a text, the cursor moves (← →, Home, End, ↑ ↓ between lines, Ctrl-←
 word), Delete and Backspace erase, Ctrl-U undoes and Ctrl-R redoes, and a paste arrives in one
 go (on one line for a text of one line).
 
+On the right, when the terminal is wide enough, the template of the tab: its
+name, its version, its questions and where it comes from.
+
 With `init`, the first row is the project's folder, `--project` (`.` by
 default): change it there if you like. Nothing is written before Generate:
 a cancel leaves no folder and no manifest. A folder that is not empty is

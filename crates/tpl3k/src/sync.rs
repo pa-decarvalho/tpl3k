@@ -332,10 +332,12 @@ pub fn prepare_from(
                 spec,
                 given,
                 new: !first[index] && !review(index),
-                template: match version {
-                    Some(v) => format!("{} {v}", spec.template.name),
-                    None => spec.template.name.clone(),
-                },
+                version: version.clone(),
+                from: locked
+                    .filter(|_| !first[index])
+                    .and_then(|l| l.resolved_version.clone())
+                    .filter(|from| Some(from) != version.as_ref()),
+                src: layer.src.clone(),
             }
         })
         .collect();
