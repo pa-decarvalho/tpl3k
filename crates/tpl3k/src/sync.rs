@@ -345,6 +345,13 @@ pub fn prepare_from(
         sources.push((version, commit, spec, files));
     }
     let shared = &manifest.manifest().shared;
+    // `[shared]` is committed: a secret has no place there.
+    for (_, _, spec, _) in &sources {
+        let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
+        if let Some(name) = shared.keys().find(|name| secret(name)) {
+            bail!("{name:?} is a secret: not in [shared], which is committed");
+        }
+    }
     // A layer generated for the first time asks every question, as `init` and `add` do.
     let first: Vec<bool> = layers
         .iter()
@@ -457,7 +464,7 @@ pub fn prepare_from(
             // layer shows only its new questions, which may not be what the check refuses: its
             // error ends the sync, as without a screen.
             let page = shown.filter(|_| (first || review(index)) && !typed[index].is_empty());
-            let answers = loop {
+            let (answers, given) = loop {
                 let mut given = secrets_of(&kept_secrets, layer.name(), spec);
                 given.extend(layer.answers.clone());
                 given.extend(kept[index].clone());
@@ -472,7 +479,11 @@ pub fn prepare_from(
                         template::ask(name, q)
                     };
                     // The default kept goes not to the manifest: the project follows the template's.
-                    if let Some(v) = value.as_ref().filter(|v| q.default.as_ref() != Some(*v)) {
+                    // A secret asked is kept even as its default: known, not asked again.
+                    if let Some(v) = value
+                        .as_ref()
+                        .filter(|v| q.secret || q.default.as_ref() != Some(*v))
+                    {
                         prompted.push((name.to_owned(), v.clone()));
                     }
                     value
@@ -501,7 +512,7 @@ pub fn prepare_from(
                     checked => {
                         checked?;
                         kept[index].extend(prompted);
-                        break answers;
+                        break (answers, given);
                     }
                 }
             };
@@ -528,7 +539,11 @@ pub fn prepare_from(
             // A secret goes neither to the manifest nor to the lock: to the cache.
             let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
             asked.retain(|(name, _, _)| !secret(name));
-            let layer_secrets = answers.iter().filter(|(name, _)| secret(name));
+            // Only a secret given (typed, an answer, the cache): a default rendered without a
+            // terminal is not kept, the next terminal asks it.
+            let layer_secrets = answers
+                .iter()
+                .filter(|(n, _)| secret(n) && given.contains_key(*n));
             let layer_secrets = layer_secrets.map(|(name, value)| {
                 let default = spec.questions[name]
                     .default
@@ -868,6 +883,29 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
         print(&prepared.plan);
     }
 
+    // First: a secret leaves the manifest only once kept, in a cache Git ignores.
+    if prepared
+        .secrets
+        .iter()
+        .any(|(_, _, values)| !values.is_empty())
+    {
+        let root = &prepared.root;
+        ignore_local(root)?;
+        let mut kept = read_secrets(root)?;
+        for (_, layer, values) in &prepared.secrets {
+            let values = values
+                .iter()
+                .map(|(name, value, _)| (name.clone(), value.clone()));
+            // Merged: a secret its `when` skips now keeps its value for later.
+            let table = kept
+                .entry(layer.clone())
+                .or_insert(toml::Table::new().into());
+            if let Some(table) = table.as_table_mut() {
+                table.extend(values);
+            }
+        }
+        write_private(&root.join(SECRETS), kept.to_string().as_bytes())?;
+    }
     // A secret given by `--answer` leaves the manifest: it is kept in the cache.
     let mut edited = false;
     for (index, _, values) in &prepared.secrets {
@@ -898,21 +936,6 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
         )?;
     }
     let Prepared { root, plan, .. } = &prepared;
-    // Before the files that use them: a sync stopped after the files still knows them.
-    if prepared
-        .secrets
-        .iter()
-        .any(|(_, _, values)| !values.is_empty())
-    {
-        let mut kept = read_secrets(root)?;
-        for (_, layer, values) in &prepared.secrets {
-            let values = values
-                .iter()
-                .map(|(name, value, _)| (name.clone(), value.clone()));
-            kept.insert(layer.clone(), toml::Table::from_iter(values).into());
-        }
-        write_private(&root.join(SECRETS), kept.to_string().as_bytes())?;
-    }
     CHANGED.store(true, Ordering::Relaxed);
     apply(root, plan)?;
     // The renderings are the bases of the next sync.

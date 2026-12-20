@@ -292,7 +292,8 @@ fn run(cli: Cli) -> Result<u8> {
             for src in src {
                 new.add_layer(&relative_to_root(&cli.project, src), None, None)?;
                 // `init` refuses an existing manifest: nothing to fetch then.
-                if !manifest.exists() && add_questions(&mut new, &cli.project, git)? {
+                if !manifest.exists() && add_questions(&mut new, &cli.project, git, &answers_given)?
+                {
                     next = ANSWER_THEN_SYNC;
                 } else if next.is_empty() {
                     next = SYNC;
@@ -350,7 +351,7 @@ fn run(cli: Cli) -> Result<u8> {
             if no_sync {
                 let mut edited = read_manifest(manifest)?;
                 edited.add_layer(&src, name.as_deref(), version.as_deref())?;
-                let next = match add_questions(&mut edited, &cli.project, git)? {
+                let next = match add_questions(&mut edited, &cli.project, git, &answers)? {
                     true => ANSWER_THEN_SYNC,
                     false => SYNC,
                 };
@@ -479,7 +480,14 @@ const ANSWER_THEN_SYNC: &str = "Answer the template's questions there, then run 
 
 /// `--no-sync`: the questions of the last layer's template, and the version `init` pins.
 /// Returns whether it has questions.
-fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Result<bool> {
+/// `--no-sync`: the last layer's questions as comments. `answers`: refused for a secret, which
+/// the manifest written now would hold (a sync moves it to the cache).
+fn add_questions(
+    manifest: &mut ManifestFile,
+    root: &Path,
+    git: git::Git,
+    answers: &toml::Table,
+) -> Result<bool> {
     let index = manifest.manifest().layers.len() - 1;
     let layer = &manifest.manifest().layers[index];
     let spec = if git::is_git(&layer.src) {
@@ -493,6 +501,17 @@ fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Res
     } else {
         template::read(&sync::local_source(root, &layer.src))?.0
     };
+    // `<key>`, or `<layer>.<key>` with `init`.
+    let nested = answers
+        .values()
+        .filter_map(toml::Value::as_table)
+        .flat_map(|t| t.keys());
+    let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
+    if let Some(name) = answers.keys().chain(nested).find(|name| secret(name)) {
+        return Err(miette!(
+            "{name:?} is a secret: --no-sync would write it in the manifest; give it to a sync"
+        ));
+    }
     manifest
         .add_questions(&spec)
         .into_diagnostic()

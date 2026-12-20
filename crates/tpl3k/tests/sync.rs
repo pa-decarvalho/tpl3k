@@ -617,4 +617,21 @@ fn a_secret_is_kept_out_of_the_manifest_and_the_lock() {
     assert_eq!(read(&p, ".env"), "TOKEN=n3w\n");
     assert!(!read(&p, ".tpl3k/project.toml").contains("n3w"));
     assert!(read(&p, ".tpl3k/cache/secrets.toml").contains("n3w"));
+
+    // Without a terminal on a fresh clone, the default: not kept, the next terminal asks it.
+    fs::remove_file(p.join(".tpl3k/cache/secrets.toml")).unwrap();
+    tpl3k(&p, &["sync", "--no-input"]);
+    assert!(!p.join(".tpl3k/cache/secrets.toml").exists());
+    // Never in `[shared]`, nor written by --no-sync.
+    let shared = read(&p, ".tpl3k/project.toml").replace("[shared]", "[shared]\ntoken = \"x\"");
+    fs::write(p.join(".tpl3k/project.toml"), &shared).unwrap();
+    tpl3k_code(&p, &["sync", "--no-input"], 1);
+    let q = d.join("q");
+    fs::create_dir_all(&q).unwrap();
+    tpl3k_code(
+        &q,
+        &["init", "../tpl", "--no-sync", "-a", "token=s3cr3t"],
+        1,
+    );
+    assert!(!q.join(".tpl3k/project.toml").exists());
 }

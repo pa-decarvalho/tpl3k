@@ -167,7 +167,7 @@ impl Question {
             return Some("a secret is a `string` of one line, with a default".into());
         }
         if field && self.secret {
-            return Some("a field is not secret: its table is".into());
+            return Some("a field cannot be secret".into());
         }
         if !self.fields.is_empty() && ![table, list].contains(&self.kind) {
             return Some("fields are for a table or a list".into());
