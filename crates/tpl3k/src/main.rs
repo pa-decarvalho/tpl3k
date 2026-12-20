@@ -509,7 +509,8 @@ fn add_questions(
     let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
     if let Some(name) = answers.keys().chain(nested).find(|name| secret(name)) {
         return Err(miette!(
-            "{name:?} is a secret: --no-sync would write it in the manifest; give it to a sync"
+            "{name:?} is a secret: not an --answer, which the manifest keeps; set TPL3K_SECRET_{}",
+            name.to_uppercase()
         ));
     }
     manifest
@@ -575,6 +576,7 @@ fn init_sync(
         Err(e) if e.downcast_ref::<sync::Cancelled>().is_some() => {
             return Err(miette!("cancelled: nothing was created"));
         }
+        Err(e) if e.downcast_ref::<sync::SecretGiven>().is_some() => return Err(e),
         // In the folder chosen on the screen, if any.
         Err(e) => {
             let project = folder.as_deref().unwrap_or(project);

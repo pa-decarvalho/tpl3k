@@ -150,6 +150,10 @@ pub fn resolve_answers(
         }
         let value = match (answers.get(name).or_else(|| shared.get(name)), &q.default) {
             (Some(v), _) => v.clone(),
+            // Never stored, so unknown at each sync: its default would replace what it rendered.
+            (None, _) if q.secret => {
+                ask(name, q).ok_or_else(|| Error::MissingSecret(name.clone()))?
+            }
             (None, Some(default)) if !ask_defaults => default.clone(),
             (None, default) => ask(name, q)
                 .or_else(|| default.clone())
@@ -487,7 +491,6 @@ default = 1
             "type = \"table\"\ndefault = {}\n[questions.x.fields.a]\ntype = \"int\"\n",
             "type = \"table\"\n[questions.x.fields.a]\ntype = \"int\"\ndefault = \"x\"\n",
             "type = \"int\"\nsecret = true\ndefault = 1\n",
-            "type = \"string\"\nsecret = true\n",
             "type = \"string\"\nsecret = true\nmultiline = true\ndefault = \"\"\n",
             "type = \"table\"\n[questions.x.fields.a]\ntype = \"string\"\nsecret = true\ndefault = \"\"\n",
         ] {

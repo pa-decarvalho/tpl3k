@@ -586,8 +586,22 @@ fn a_template_whose_tpl3k_is_a_link_is_refused() {
     assert!(!project.join("a").exists());
 }
 
+/// With `TPL3K_SECRET_TOKEN`, when given.
+fn with_token(dir: &Path, token: Option<&str>, args: &[&str], code: i32) -> String {
+    let mut cmd = Command::cargo_bin("tpl3k").unwrap();
+    cmd.current_dir(dir)
+        .args(args)
+        .env_remove("TPL3K_SECRET_TOKEN");
+    if let Some(token) = token {
+        cmd.env("TPL3K_SECRET_TOKEN", token);
+    }
+    let out = cmd.assert().code(code);
+    let out = out.get_output();
+    String::from_utf8_lossy(&[&out.stdout[..], &out.stderr[..]].concat()).into_owned()
+}
+
 #[test]
-fn a_secret_is_kept_out_of_the_manifest_and_the_lock() {
+fn a_secret_comes_from_the_environment_and_is_never_stored() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
@@ -600,38 +614,40 @@ fn a_secret_is_kept_out_of_the_manifest_and_the_lock() {
     fs::write(d.join("tpl/template/.env.j2"), "TOKEN={{ token }}\n").unwrap();
     let p = d.join("p");
     fs::create_dir_all(&p).unwrap();
-    tpl3k(&p, &["init", "../tpl", "-a", "token=s3cr3t"]);
+    with_token(&p, Some("s3cr3t"), &["init", "../tpl"], 0);
     assert_eq!(read(&p, ".env"), "TOKEN=s3cr3t\n");
-    for committed in [".tpl3k/project.toml", ".tpl3k/project.lock"] {
-        assert!(!read(&p, committed).contains("s3cr3t"), "{committed}");
-    }
-    // Kept on this machine, in the cache Git ignores: the next sync renders it, not the default.
-    assert!(read(&p, ".tpl3k/cache/secrets.toml").contains("token = \"s3cr3t\""));
-    assert_eq!(read(&p, ".tpl3k/.gitignore"), "/cache/\n");
-    assert_eq!(tpl3k(&p, &["sync", "--no-input"]), "Up to date.\n");
-    // Changed in the manifest: taken, then moved to the cache.
-    let manifest = read(&p, ".tpl3k/project.toml");
-    let with = manifest.replace("# token = \"\"", "token = \"n3w\"");
-    fs::write(p.join(".tpl3k/project.toml"), with).unwrap();
-    tpl3k(&p, &["sync", "--no-input"]);
-    assert_eq!(read(&p, ".env"), "TOKEN=n3w\n");
-    assert!(!read(&p, ".tpl3k/project.toml").contains("n3w"));
-    assert!(read(&p, ".tpl3k/cache/secrets.toml").contains("n3w"));
-
-    // Without a terminal on a fresh clone, the default: not kept, the next terminal asks it.
-    fs::remove_file(p.join(".tpl3k/cache/secrets.toml")).unwrap();
-    tpl3k(&p, &["sync", "--no-input"]);
-    assert!(!p.join(".tpl3k/cache/secrets.toml").exists());
-    // Never in `[shared]`, nor written by --no-sync.
+    // Nowhere but the file it renders: not the manifest, the lock nor the cache.
+    let stored = walkdir(&p.join(".tpl3k"));
+    assert!(!stored.iter().any(|c| c.contains("s3cr3t")), "{stored:?}");
+    assert!(with_token(&p, Some("s3cr3t"), &["sync", "--no-input"], 0).contains("Up to date."));
+    // Unknown without a terminal: refused, never its default, which would replace it.
+    let out = with_token(&p, None, &["sync", "--no-input"], 1);
+    assert!(out.contains("TPL3K_SECRET_TOKEN"), "{out}");
+    assert_eq!(read(&p, ".env"), "TOKEN=s3cr3t\n");
+    // Never an --answer nor in the manifest, which is committed.
     let shared = read(&p, ".tpl3k/project.toml").replace("[shared]", "[shared]\ntoken = \"x\"");
     fs::write(p.join(".tpl3k/project.toml"), &shared).unwrap();
-    tpl3k_code(&p, &["sync", "--no-input"], 1);
+    with_token(&p, Some("s3cr3t"), &["sync", "--no-input"], 1);
     let q = d.join("q");
     fs::create_dir_all(&q).unwrap();
-    tpl3k_code(
-        &q,
-        &["init", "../tpl", "--no-sync", "-a", "token=s3cr3t"],
-        1,
-    );
-    assert!(!q.join(".tpl3k/project.toml").exists());
+    for no_sync in ["--no-input", "--no-sync"] {
+        let args = ["init", "../tpl", "-a", "token=x", no_sync];
+        let out = with_token(&q, Some("s3cr3t"), &args, 1);
+        assert!(out.contains("TPL3K_SECRET_TOKEN"), "{out}");
+        assert!(!q.join(".tpl3k/project.toml").exists());
+    }
+}
+
+/// Every file's text under `dir`.
+fn walkdir(dir: &Path) -> Vec<String> {
+    let mut texts = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            texts.extend(walkdir(&path));
+        } else {
+            texts.push(String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned());
+        }
+    }
+    texts
 }

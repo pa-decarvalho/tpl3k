@@ -215,13 +215,16 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
         }
         // Masked; Enter on nothing keeps the default, as a text filled in with it would.
         QuestionType::String if q.secret => {
-            let help = format!("{help} (Enter alone: the default)");
+            let help = match default {
+                Some(_) => format!("{help} (Enter alone: the default)"),
+                None => help.to_owned(),
+            };
             let prompt = Password::new(name)
                 .with_help_message(help.trim_start())
                 .with_display_mode(PasswordDisplayMode::Masked)
                 .without_confirmation();
             let typed = answered(name, prompt.prompt())?;
-            if typed.is_empty() {
+            if typed.is_empty() && default.is_some() {
                 return default.cloned();
             }
             typed.into()

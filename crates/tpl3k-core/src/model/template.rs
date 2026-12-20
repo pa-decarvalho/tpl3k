@@ -159,12 +159,8 @@ impl Question {
         if self.placeholder.is_some() && self.multiline {
             return Some("placeholder or multiline, not both".into());
         }
-        // A default, as Copier asks: what a sync without a terminal renders, in CI or a fresh
-        // clone, where the secret is not known.
-        if self.secret
-            && (self.kind != QuestionType::String || self.multiline || self.default.is_none())
-        {
-            return Some("a secret is a `string` of one line, with a default".into());
+        if self.secret && (self.kind != QuestionType::String || self.multiline) {
+            return Some("a secret is a `string` of one line".into());
         }
         if field && self.secret {
             return Some("a field cannot be secret".into());
@@ -259,8 +255,8 @@ pub struct Question {
     pub multiline: bool,
     /// Rendered with the answers before it: the question is asked only when it gives `true`.
     pub when: Option<String>,
-    /// A `string` typed masked, never written in the manifest nor the lock: kept in the
-    /// project's cache, on this machine only (#166).
+    /// A `string` typed masked, never stored: given by `TPL3K_SECRET_<NAME>` or asked at each
+    /// sync (#166).
     #[serde(default)]
     pub secret: bool,
     /// A `table`'s keys, or each item's of a `list` (a list of tables): each a question

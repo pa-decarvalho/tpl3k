@@ -142,18 +142,24 @@ default = ""
 help = "The local database's password"
 ```
 
-It is typed masked, and never written in `.tpl3k/project.toml` nor in the
-lock, which are committed: tpl3k keeps it in `.tpl3k/cache/secrets.toml`, on
-this machine only (on Unix, readable by you only), and the next syncs use it. An
-`--answer token=...` goes there too. To change it, write it in the manifest's
-answers: the next sync takes it, then moves it to the cache. A fresh clone does
-not know it: in a terminal, the questions' screen asks it again; without one
-(CI), its default is rendered, so a secret needs a `default`, as in Copier.
-A secret is never in `[shared]`, and `--no-sync` refuses one given by
-`--answer`: both would write it in the manifest. A default rendered without a
-terminal is not kept: the next sync in a terminal asks it.
-A secret is a `string` of one line. What a template writes with it, a file,
-an `[exports]` value or a hook's command, is the template's to keep private.
+It is never stored: not in `.tpl3k/project.toml` nor the lock, which are
+committed, nor in `.tpl3k/cache`. Each sync gets it from the environment
+variable `TPL3K_SECRET_<NAME>` (`TPL3K_SECRET_DB_PASSWORD` here), else asks it
+in a terminal, typed masked (its `default`, if any, with Enter alone).
+Without a terminal (CI, `--no-input`) and without the variable, the sync
+stops: its default never replaces it, as it would in the file it rendered.
+
+```sh
+export TPL3K_SECRET_DB_PASSWORD="$(op read op://dev/db/password)"
+tpl3k sync
+```
+
+The template never chooses the variable: it reads only `TPL3K_SECRET_*`,
+never the rest of your environment. A secret is never an `--answer` nor in
+the manifest (`[shared]` included): refused, since both are kept in a file
+Git commits (and the shell's history). A secret is a `string` of one line.
+What a template writes with it, a file, an `[exports]` value or a hook's
+command, is the template's to keep private.
 
 ### Labels of the choices
 

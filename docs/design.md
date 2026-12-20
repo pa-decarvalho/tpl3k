@@ -516,16 +516,19 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   and is not frozen in the project. A question without a default is a comment
   too, marked `required`: `sync` asks it (not a table), or fails with
   `--no-input`.
-  A secret question (#166), as Copier's `secret: true`: a `string` of one
-  line, typed masked (the screen shows dots, inquire's `Password` without the
-  screen), with a required default (what a sync renders without a terminal:
-  CI, a fresh clone). Never in the manifest nor the lock (an `--answer` puts it
-  in the manifest, the sync moves it out); unlike Copier, it is kept in
-  `.tpl3k/cache/secrets.toml` (mode 0600, under the cache Git ignores), so a
-  later sync renders it rather than the default, which would replace the
-  `.env` the template generated. A fresh clone asks it again in a terminal, as
-  a new question. Rejected: an environment variable per secret (#161 is the
-  place for it), and reading it back from the generated file.
+  A secret question (#166), as Terraform's `sensitive` variables and
+  `TF_VAR_<name>`: a `string` of one line, typed masked (dots in the screen,
+  inquire's `Password` without it), never stored: not the manifest, the lock
+  nor the cache (a rendered file that holds it is no base: a Git layer's base
+  is rendered again from its locked commit with it). Each sync takes it from
+  `TPL3K_SECRET_<NAME>`, else asks it in a terminal, else stops: its default
+  never stands in, it would replace what it rendered. The prefix is fixed: a
+  template cannot read another variable (`AWS_SECRET_ACCESS_KEY`). Refused as
+  an `--answer` or in the manifest (committed, the shell's history). Rejected:
+  kept in the cache (a third copy on disk, in Docker contexts and backups);
+  Copier's default when unknown; `TPL3K_ANSWER_<NAME>` for every question, a
+  second way to do what `--answer` does (which closes #161: `-a name=$VAR`).
+  Encrypted files (Ansible Vault, SOPS): #241.
   Tables with fields and lists of tables (#232, points 7 and 8 of #200): a
   `table` or a `list` with `fields`, each a question, checked as one (a
   field's default fills a gap in an answer; a key of no field is refused).

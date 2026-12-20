@@ -85,6 +85,13 @@ pub enum Error {
     )]
     MissingAnswer(String),
 
+    #[error("no answer for the secret {0:?}")]
+    #[diagnostic(
+        code(tpl3k::answer::secret),
+        help("set TPL3K_SECRET_{}, or answer it in a terminal", .0.to_uppercase())
+    )]
+    MissingSecret(String),
+
     #[error("invalid answer for {name:?}: {reason}")]
     #[diagnostic(code(tpl3k::answer::invalid))]
     InvalidAnswer { name: String, reason: String },
