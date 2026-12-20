@@ -346,6 +346,7 @@ pub fn prepare_from(
         current: 0,
         refused: None,
         folder: new_project.then(|| root.display().to_string()),
+        color: git.color,
     };
     let (rendered, before, mut after, hooks, messages) = 'screen: loop {
         if !pages.is_empty() {

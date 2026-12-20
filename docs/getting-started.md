@@ -59,6 +59,21 @@ go (on one line for a text of one line).
 On the right, when the terminal is wide enough, the template of the tab: its
 name, its version, its questions and where it comes from.
 
+The screen is in the year 3000 theme, in the colours your terminal has: all
+of them when `COLORTERM` says `truecolor` (and on Windows), else the 256 of
+`xterm-256color`, else the 16 of any terminal. Another theme, in
+`~/.config/tpl3k/config.toml`:
+
+```toml
+theme = "terminal"  # your terminal's own colours, on its own background
+# theme = "none"    # no colour
+```
+
+`NO_COLOR` or `--color never` give `none` too: the selected row is in
+reverse video. In a narrow terminal (the table under 60 columns), it leaves
+out the defaults and the types. Git Bash's own terminal (mintty) may not pass the keys on: use
+Windows Terminal, or `--no-input`.
+
 With `init`, the first row is the project's folder, `--project` (`.` by
 default): change it there if you like. Nothing is written before Generate:
 a cancel leaves no folder and no manifest. A folder that is not empty is

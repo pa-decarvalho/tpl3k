@@ -38,6 +38,8 @@ pub struct Context<'a> {
     pub refused: Option<String>,
     /// A new project's folder (`init`): the first row, before the template's questions.
     pub folder: Option<String>,
+    /// `--color always` (`Some(true)`) or `never`.
+    pub color: Option<bool>,
 }
 
 /// What the user generates with.
@@ -73,12 +75,22 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     if screen.forms.is_empty() {
         return Ok(Some(filled(&screen)));
     }
+    // The user's theme (#229), read only when the screen opens: a mistake in the config does
+    // not stop a sync that asks nothing.
+    let theme = match at.color {
+        Some(false) => Some("none".to_owned()),
+        _ => crate::trust::theme().map_err(|e| io::Error::other(e.to_string()))?,
+    };
+    let colors = draw::Colors::detect(theme.as_deref(), at.color == Some(true));
     let mut terminal = ratatui::try_init()?;
     // Without the mouse, the keys still work; without bracketed paste, a paste comes as keys.
     let _ = execute!(io::stdout(), EnableMouseCapture);
     let _ = execute!(io::stdout(), EnableBracketedPaste);
     let outcome = (|| loop {
-        terminal.draw(|f| draw::draw(f, at, pages, &mut screen))?;
+        terminal.draw(|f| {
+            draw::draw(f, at, pages, &mut screen);
+            draw::paint(f.buffer_mut(), colors);
+        })?;
         let outcome = match event::read()? {
             // Windows also sends the key's release.
             Event::Key(key) if key.kind == KeyEventKind::Press => screen.key(key),

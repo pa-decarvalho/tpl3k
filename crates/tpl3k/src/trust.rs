@@ -1,5 +1,5 @@
 //! Which templates may run commands on this machine (#159): `--trust`, or a prefix of their
-//! source in `trusted_sources` of the user's config.
+//! source in `trusted_sources` of the user's config; the config's `theme` (#229).
 
 use std::path::PathBuf;
 
@@ -26,34 +26,71 @@ pub fn user_dir(xdg: &str, fallback: &str) -> Option<PathBuf> {
     Some(dir.join("tpl3k"))
 }
 
-/// Whether the config trusts `src`: one of its `trusted_sources` starts it.
-pub fn trusted(src: &str) -> Result<bool> {
+/// The user's config, its keys checked; empty when there is none.
+fn config() -> Result<toml::Table> {
     let Some(path) = config_path() else {
-        return Ok(false);
+        return Ok(toml::Table::new());
     };
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(toml::Table::new()),
         Err(e) => {
             return Err(e)
                 .into_diagnostic()
                 .wrap_err_with(|| format!("cannot read {}", path.display()));
         }
     };
-    let bad = |why: &str| miette!("{}: {why}", path.display());
-    let config: toml::Table = text.parse().map_err(|e| bad(&format!("{e}")))?;
-    let mut prefixes = Vec::new();
-    for (key, value) in &config {
-        if key != "trusted_sources" {
-            return Err(bad(&format!("unknown key {key:?}")));
-        }
-        let list = value.as_array();
-        for prefix in list.ok_or_else(|| bad("trusted_sources is a list of texts"))? {
-            let prefix = prefix.as_str();
-            prefixes.push(prefix.ok_or_else(|| bad("trusted_sources is a list of texts"))?);
-        }
+    checked(&text).map_err(|why| at(&why))
+}
+
+/// The config's text, parsed, its keys known; each value is checked where it is used, so that
+/// a wrong theme does not stop a trust check.
+fn checked(text: &str) -> std::result::Result<toml::Table, String> {
+    let config: toml::Table = text.parse().map_err(|e| format!("{e}"))?;
+    match config
+        .keys()
+        .find(|k| !["trusted_sources", "theme"].contains(&k.as_str()))
+    {
+        Some(key) => Err(format!("unknown key {key:?}")),
+        None => Ok(config),
     }
-    Ok(allowed(&prefixes, src))
+}
+
+fn sources(config: &toml::Table) -> std::result::Result<Vec<&str>, String> {
+    let Some(list) = config.get("trusted_sources") else {
+        return Ok(Vec::new());
+    };
+    let texts = list
+        .as_array()
+        .and_then(|a| a.iter().map(|v| v.as_str()).collect());
+    texts.ok_or_else(|| "trusted_sources is a list of texts".into())
+}
+
+fn theme_of(config: &toml::Table) -> std::result::Result<Option<String>, String> {
+    match config.get("theme").map(|v| v.as_str()) {
+        None => Ok(None),
+        Some(Some(theme @ ("3000" | "terminal" | "none"))) => Ok(Some(theme.to_owned())),
+        Some(_) => Err(r#"theme is "3000", "terminal" or "none""#.into()),
+    }
+}
+
+/// Whether the config trusts `src`: one of its `trusted_sources` starts it.
+pub fn trusted(src: &str) -> Result<bool> {
+    let config = config()?;
+    Ok(allowed(&sources(&config).map_err(|why| at(&why))?, src))
+}
+
+/// The config's `theme` for the questions' screen, if any.
+pub fn theme() -> Result<Option<String>> {
+    theme_of(&config()?).map_err(|why| at(&why))
+}
+
+/// A mistake in the config, with its path.
+fn at(why: &str) -> miette::Report {
+    let path = config_path()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    miette!("{path}: {why}")
 }
 
 /// Whether one of `prefixes` starts `src`.
@@ -73,6 +110,24 @@ fn allowed(prefixes: &[&str], src: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_config_is_checked() {
+        let ok = super::checked("trusted_sources = [\"gh:org/\"]\ntheme = \"terminal\"\n").unwrap();
+        assert_eq!(super::theme_of(&ok).unwrap().as_deref(), Some("terminal"));
+        assert_eq!(super::sources(&ok).unwrap(), ["gh:org/"]);
+        // A wrong theme stops the screen, not the trust check.
+        let wrong = super::checked("trusted_sources = [\"gh:org/\"]\ntheme = \"dark\"").unwrap();
+        assert!(super::theme_of(&wrong).unwrap_err().contains("theme is"));
+        assert_eq!(super::sources(&wrong).unwrap(), ["gh:org/"]);
+        let bad = super::checked("trusted_sources = \"gh:org/\"").unwrap();
+        assert!(super::sources(&bad).unwrap_err().contains("list of texts"));
+        assert!(
+            super::checked("colour = 1")
+                .unwrap_err()
+                .contains("unknown key")
+        );
+    }
+
     #[test]
     fn a_prefix_of_the_source() {
         let allowed = |src| super::allowed(&["https://github.com/org/"], src);
