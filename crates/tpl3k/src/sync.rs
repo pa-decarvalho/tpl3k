@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
-use tpl3k_core::model::{Layer, Lock, LockLayer, ManifestFile, Question, QuestionType, Tree};
+use tpl3k_core::model::{Layer, Lock, LockLayer, ManifestFile, Question, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{Error, render, resolve};
 
@@ -305,8 +305,8 @@ pub fn prepare_from(
                     && !shared.contains_key(name)
                 {
                     let current = given.get(name).or(q.default.as_ref()).unwrap_or(answer);
-                    // The screen never asks a table: it stays given, for the `when`s.
-                    if review(index) && q.kind != QuestionType::Table {
+                    // The screen never asks a table without fields: it stays given, for the `when`s.
+                    if review(index) && !q.is_free_table() {
                         typed[index].insert(name.clone(), current.clone());
                     } else if !given.contains_key(name) {
                         given.insert(name.clone(), current.clone());
@@ -317,9 +317,7 @@ pub fn prepare_from(
                 // A manifest's answer to a question the lock has none for.
                 for (name, answer) in &layer.answers {
                     let asked = spec.questions.get(name);
-                    if asked.is_some_and(|q| q.kind != QuestionType::Table)
-                        && !shared.contains_key(name)
-                    {
+                    if asked.is_some_and(|q| !q.is_free_table()) && !shared.contains_key(name) {
                         typed[index].entry(name.clone()).or_insert(answer.clone());
                     }
                 }

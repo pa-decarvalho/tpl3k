@@ -28,6 +28,7 @@ const VIOLET: Color = Color::Rgb(0x2b, 0x10, 0x55);
 
 const CANCEL: &str = " [ Cancel ] ";
 const GENERATE: &str = " Generate ▶ ";
+const DONE: &str = " Done ▶ ";
 
 pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen) {
     frame.render_widget(Block::new().style(Style::new().bg(BG)), frame.area());
@@ -102,13 +103,18 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
     };
     let [table, about] = Layout::horizontal([Constraint::Min(0), Constraint::Length(panel_width)])
         .areas(body.inner(Margin::new(1, 0)));
-    questions(frame, table, form, page.new);
+    let title = if page.new {
+        "new questions"
+    } else {
+        "questions"
+    };
+    questions(frame, table, form, title, GENERATE);
     if about.width > 0 {
         info(frame, about, page, form);
     }
     neon(frame, bottom, "─");
-    frame.render_widget(keys(form, several), foot);
-    popup(frame, body, form);
+    frame.render_widget(keys(form, several, false), foot);
+    popup(frame, body, screen.form());
 }
 
 /// Each column as wide as its content, as drawn: the answers' and the defaults' within a
@@ -174,7 +180,8 @@ fn info(frame: &mut Frame, area: Rect, page: &Page, form: &Form) {
     frame.render_widget(text, area);
 }
 
-fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
+/// The form's table; `done`: its button that ends it, Generate, or Done in a table's popup.
+fn questions(frame: &mut Frame, area: Rect, form: &mut Form, title: &str, done: &str) {
     let shown = form.visible();
     let seen = shown.iter().filter(|&&i| form.fields[i].seen).count();
     // A narrow terminal leaves DEFAULT and TYPE out: the answers get the room.
@@ -207,21 +214,20 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     };
     let cancel = button(CANCEL, Focus::Cancel, fg(SILVER));
     let generate = button(
-        GENERATE,
+        done,
         Focus::Generate,
         fg(YELLOW).add_modifier(Modifier::BOLD),
     );
     let wide = |s: &str| u16::try_from(s.chars().count()).unwrap_or(0);
-    let buttons = wide(CANCEL) + 1 + wide(GENERATE);
+    let buttons = wide(CANCEL) + 1 + wide(done);
     let y = area.bottom().saturating_sub(1);
-    let generate_x = area.right().saturating_sub(2 + wide(GENERATE));
+    let generate_x = area.right().saturating_sub(2 + wide(done));
     let cancel_x = generate_x.saturating_sub(1 + wide(CANCEL));
-    form.hits.generate = Rect::new(generate_x, y, wide(GENERATE), 1);
+    form.hits.generate = Rect::new(generate_x, y, wide(done), 1);
     form.hits.cancel = Rect::new(cancel_x, y, wide(CANCEL), 1);
     let room = usize::from(area.width.saturating_sub(buttons + 6));
     let help: String = help(form).chars().take(room).collect();
 
-    let title = if new { "new questions" } else { "questions" };
     let mut block = panel(&format!("{title} · {seen}/{} seen", shown.len()), PINK);
     if !help.is_empty() {
         block = block.title_bottom(Span::styled(format!(" {help} "), fg(DIM)));
@@ -261,8 +267,15 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     );
 }
 
-/// The keys of the mode; `tabs`: several layers, Tab between them.
-fn keys(form: &Form, tabs: bool) -> Line<'static> {
+/// The keys of the mode; `tabs`: several layers, Tab between them; `inner`: a table's form.
+fn keys(form: &Form, tabs: bool, inner: bool) -> Line<'static> {
+    match &form.mode {
+        Mode::Table(table)
+        | Mode::Items {
+            open: Some(table), ..
+        } => return keys(table, false, true),
+        _ => {}
+    }
     let field = &form.fields[form.current()];
     let multi = field.q.kind == QuestionType::Multichoice;
     if form.quitting {
@@ -273,29 +286,17 @@ fn keys(form: &Form, tabs: bool) -> Line<'static> {
         return Line::styled(line, fg(RED).add_modifier(Modifier::BOLD));
     }
     let table = [("↑↓", "move"), ("Enter", "edit"), ("r", "reset")];
-    let (layer, end) = (
-        [("Tab", "layer")],
-        [("Ctrl-S", "generate"), ("Esc", "quit")],
-    );
-    let browse: Vec<_> = match tabs {
-        true => [&table[..], &layer, &end].concat(),
-        false => [&table[..], &end].concat(),
+    let layer: &[_] = if tabs { &[("Tab", "layer")] } else { &[] };
+    let (end, esc) = match inner {
+        true => ([("Tab", "done"), ("Esc", "cancel")], ("Esc", "cancel")),
+        false => ([("Ctrl-S", "generate"), ("Esc", "quit")], ("Esc", "quit")),
     };
+    let browse = [&table[..], layer, &end].concat();
+    let buttons = [("←→", "button"), ("Enter", "press"), ("↑", "questions")];
+    let buttons = [&buttons[..], layer, &[esc]].concat();
     let pairs: &[(&str, &str)] = match (&form.mode, form.focus) {
         (Mode::Browse, Focus::Table) => &browse,
-        (Mode::Browse, _) if tabs => &[
-            ("←→", "button"),
-            ("Enter", "press"),
-            ("↑", "questions"),
-            ("Tab", "layer"),
-            ("Esc", "quit"),
-        ],
-        (Mode::Browse, _) => &[
-            ("←→", "button"),
-            ("Enter", "press"),
-            ("↑", "questions"),
-            ("Esc", "quit"),
-        ],
+        (Mode::Browse, _) => &buttons,
         (Mode::Edit { .. }, _) if field.q.multiline => {
             &[("Enter", "done"), ("Ctrl-J", "new line"), ("Esc", "cancel")]
         }
@@ -314,7 +315,9 @@ fn keys(form: &Form, tabs: bool) -> Line<'static> {
             },
             _,
         ) => &[("Enter", "next item"), ("Esc", "stop typing")],
-        (Mode::List { .. }, _) => &[
+        // Its own form's keys, above.
+        (Mode::Table(_), _) => &[],
+        (Mode::List { .. } | Mode::Items { .. }, _) => &[
             ("↑↓", "move"),
             ("Enter", "edit"),
             ("a", "add"),
@@ -332,11 +335,51 @@ fn keys(form: &Form, tabs: bool) -> Line<'static> {
     Line::from(spans)
 }
 
-fn popup(frame: &mut Frame, body: Rect, form: &Form) {
+fn popup(frame: &mut Frame, body: Rect, form: &mut Form) {
     let field = &form.fields[form.current()];
+    let name = field.name;
     let mut lines = vec![Line::styled(help(form), fg(SILVER)), Line::default()];
-    let kind = match &form.mode {
+    let kind = match &mut form.mode {
         Mode::Browse => return,
+        // A table's fields: their own table, a popup over the questions.
+        Mode::Table(table)
+        | Mode::Items {
+            open: Some(table), ..
+        } => {
+            let rows = u16::try_from(table.visible().len()).unwrap_or(u16::MAX);
+            let height = (rows + 4).min(body.height);
+            let width = (body.width * 5 / 6).max(40).min(body.width);
+            let area = Rect::new(
+                body.x + (body.width - width) / 2,
+                body.y + (body.height - height) / 2,
+                width,
+                height,
+            );
+            frame.render_widget(Clear, area);
+            frame.render_widget(Block::new().style(Style::new().bg(POPUP)), area);
+            questions(frame, area, table, name, DONE);
+            return popup(frame, body, table);
+        }
+        Mode::Items { items, at, .. } => {
+            for i in 0..=items.len() {
+                let here = i == *at;
+                let mut spans = vec![Span::styled(if here { "▌" } else { " " }, fg(PINK))];
+                match items.get(i) {
+                    Some(item) => spans.extend([
+                        Span::styled(format!("{:>2}  ", i + 1), fg(DIM)),
+                        Span::styled(cell_text(field.q, item), fg(CHROME)),
+                    ]),
+                    None => spans.push(Span::styled(" +  add an item", fg(TEAL))),
+                }
+                let line = Line::from(spans);
+                lines.push(if here {
+                    line.style(Style::new().bg(VIOLET))
+                } else {
+                    line
+                });
+            }
+            "items"
+        }
         Mode::Edit { text, error } => {
             lines.extend(typed_lines(text));
             if let Some(why) = error {
@@ -409,7 +452,7 @@ fn popup(frame: &mut Frame, body: Rect, form: &Form) {
     );
     // The line of the cursor stays in a popup too small for every line.
     let cursor_line = match &form.mode {
-        Mode::Pick(at) | Mode::List { at, .. } => 2 + at,
+        Mode::Pick(at) | Mode::List { at, .. } | Mode::Items { at, .. } => 2 + *at,
         // Why it was refused, below the text, stays in view.
         Mode::Edit { text, error: None } => 2 + text.cursor().0,
         _ => lines.len() - 1,
@@ -422,7 +465,7 @@ fn popup(frame: &mut Frame, body: Rect, form: &Form) {
             .scroll((scroll, 0))
             .wrap(Wrap { trim: false })
             .style(Style::new().bg(POPUP))
-            .block(panel(&format!("{} · {kind}", field.name), TEAL)),
+            .block(panel(&format!("{name} · {kind}"), TEAL)),
         area,
     );
 }
@@ -482,7 +525,8 @@ fn cell_text(q: &Question, v: &toml::Value) -> String {
 }
 
 fn answer(f: &Field) -> Span<'static> {
-    let none = f.value.as_array().is_some_and(Vec::is_empty);
+    let none = f.value.as_array().is_some_and(Vec::is_empty)
+        || f.value.as_table().is_some_and(toml::Table::is_empty);
     if none || f.value.as_str() == Some("") {
         let hint = f.q.placeholder.clone().unwrap_or_else(|| "—".into());
         return Span::styled(hint, fg(DIM).add_modifier(Modifier::ITALIC));

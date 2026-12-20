@@ -507,6 +507,17 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   and is not frozen in the project. A question without a default is a comment
   too, marked `required`: `sync` asks it (not a table), or fails with
   `--no-input`.
+  Tables with fields and lists of tables (#232, points 7 and 8 of #200): a
+  `table` or a `list` with `fields`, each a question, checked as one (a
+  field's default fills a gap in an answer; a key of no field is refused).
+  One level only: a field is no table, has no fields and no `when`, enough
+  for a database or a list of services, until a template needs more. In the
+  screen, the fields are a form of their own in a popup, the same table and
+  keys, Tab or Done to keep it, Esc to drop it (at once: a few fields, unlike
+  a list's items); a list's items are rows, as a list's, Enter opening one.
+  Without the screen, inquire asks each field, `name.field`, and for a list,
+  "add item n?" before each. A table without fields stays never asked;
+  editing its free keys is #233.
   These comments stay with their layer: `add` writes
   at the end of the manifest, a prompt or the screen puts the answer in place of
   its comment, `remove` takes the layer's commented answers with it and

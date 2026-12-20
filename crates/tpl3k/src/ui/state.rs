@@ -6,7 +6,7 @@ use ratatui::crossterm::event::{
 use ratatui::layout::{Position, Rect};
 use ratatui::widgets::TableState;
 use ratatui_textarea::{CursorMove, TextArea};
-use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
+use tpl3k_core::model::{Question, QuestionType, Questions, TemplateSpec};
 
 pub struct Field<'a> {
     pub name: &'a str,
@@ -16,7 +16,7 @@ pub struct Field<'a> {
 }
 
 #[derive(Debug)]
-pub enum Mode {
+pub enum Mode<'a> {
     Browse,
     /// The text being typed, and why the last one was refused.
     Edit {
@@ -30,6 +30,14 @@ pub enum Mode {
         items: Vec<String>,
         at: usize,
         typing: Option<TextArea<'static>>,
+    },
+    /// A table's fields, as a form of their own (#232).
+    Table(Box<Form<'a>>),
+    /// A list of tables: its items, the cursor (`items.len()`: add one), the item open.
+    Items {
+        items: Vec<toml::Value>,
+        at: usize,
+        open: Option<Box<Form<'a>>>,
     },
 }
 
@@ -168,11 +176,11 @@ pub struct Form<'a> {
     pub fields: Vec<Field<'a>>,
     /// The first field is the project's folder, not a question of the template.
     folder: bool,
-    spec: &'a TemplateSpec,
+    questions: &'a Questions,
     given: &'a toml::Table,
     pub table: TableState,
     pub focus: Focus,
-    pub mode: Mode,
+    pub mode: Mode<'a>,
     pub hits: Hits,
     /// Esc pressed once in the table: a second one quits, any other key stays.
     pub quitting: bool,
@@ -180,11 +188,35 @@ pub struct Form<'a> {
     before: toml::Value,
 }
 
+// For a test's message: a table's form is not shown.
+impl std::fmt::Debug for Form<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_struct("Form").finish_non_exhaustive()
+    }
+}
+
 impl<'a> Form<'a> {
     /// The questions not given yet, each filled in with its answer of a screen before (`typed`)
-    /// or its default. A `table` is never asked. `folder`: a new project's folder, first.
+    /// or its default. A `table` without fields is never asked. `folder`: a new project's
+    /// folder, first.
     pub fn new(
         spec: &'a TemplateSpec,
+        given: &'a toml::Table,
+        typed: &toml::Table,
+        folder: Option<&'a Question>,
+    ) -> Self {
+        Self::of(&spec.questions, given, typed, folder)
+    }
+
+    /// The form of a table's fields, filled in with `value`'s (a table), else their defaults.
+    fn fields(q: &'a Question, value: Option<&toml::Value>) -> Box<Self> {
+        static NONE: std::sync::LazyLock<toml::Table> = std::sync::LazyLock::new(toml::Table::new);
+        let typed = value.and_then(toml::Value::as_table).unwrap_or(&NONE);
+        Box::new(Self::of(&q.fields, &NONE, typed, None))
+    }
+
+    fn of(
+        questions: &'a Questions,
         given: &'a toml::Table,
         typed: &toml::Table,
         folder: Option<&'a Question>,
@@ -198,9 +230,9 @@ impl<'a> Form<'a> {
         let fields = folder_field
             .into_iter()
             .chain(
-                spec.questions
+                questions
                     .iter()
-                    .filter(|(name, q)| !given.contains_key(*name) && q.kind != QuestionType::Table)
+                    .filter(|(name, q)| !given.contains_key(*name) && !q.is_free_table())
                     .map(|(name, q)| Field {
                         name,
                         q,
@@ -216,7 +248,7 @@ impl<'a> Form<'a> {
         let mut form = Self {
             fields,
             folder: folder.is_some(),
-            spec,
+            questions,
             given,
             table: TableState::default().with_selected(Some(0)),
             focus: Focus::Table,
@@ -235,7 +267,7 @@ impl<'a> Form<'a> {
         let mut answers = toml::Table::new();
         let first = usize::from(self.folder);
         let mut shown: Vec<usize> = (0..first).collect();
-        for (name, q) in &self.spec.questions {
+        for (name, q) in self.questions {
             let field = self.fields[first..].iter().position(|f| f.name == name);
             let field = field.map(|i| i + first);
             // A `when` that fails is the sync's error to tell: shown here.
@@ -267,14 +299,31 @@ impl<'a> Form<'a> {
             if let Err(why) = check(f, self.is_folder(i), &f.value) {
                 self.table.select(Some(row));
                 self.focus = Focus::Table;
-                if matches!(
-                    f.q.kind,
-                    QuestionType::String | QuestionType::Int | QuestionType::Float
-                ) {
-                    self.mode = Mode::Edit {
-                        text: editor(&plain(&f.value)),
-                        error: Some(why),
-                    };
+                let (q, value) = (f.q, f.value.clone());
+                self.before = value.clone();
+                match q.kind {
+                    QuestionType::String | QuestionType::Int | QuestionType::Float => {
+                        self.mode = Mode::Edit {
+                            text: editor(&plain(&value)),
+                            error: Some(why),
+                        };
+                    }
+                    // Its fields open, the refused one with why.
+                    QuestionType::Table if !q.fields.is_empty() => {
+                        let mut form = Form::fields(q, Some(&value));
+                        form.generate();
+                        self.mode = Mode::Table(form);
+                    }
+                    QuestionType::List if !q.fields.is_empty() => {
+                        let items = value.as_array().cloned().unwrap_or_default();
+                        let mut refused = items.iter().enumerate().filter_map(|(at, item)| {
+                            let mut form = Form::fields(q, Some(item));
+                            (form.generate() == Outcome::Open).then_some((at, form))
+                        });
+                        let (at, open) = refused.next().map_or((0, None), |(at, f)| (at, Some(f)));
+                        self.mode = Mode::Items { items, at, open };
+                    }
+                    _ => {}
                 }
                 return Outcome::Open;
             }
@@ -322,9 +371,12 @@ impl<'a> Form<'a> {
         if ctrl && key.code == KeyCode::Char('c') {
             return Outcome::Cancel;
         }
+        // A text, or a table's form: their own Ctrl keys (word moves, undo, Ctrl-S done).
         let typing = matches!(
             self.mode,
             Mode::Edit { .. }
+                | Mode::Table(_)
+                | Mode::Items { open: Some(_), .. }
                 | Mode::List {
                     typing: Some(_),
                     ..
@@ -345,6 +397,26 @@ impl<'a> Form<'a> {
     }
 
     pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
+        // A table's form: its rows, and its buttons as Tab and Esc.
+        if let Mode::Table(form)
+        | Mode::Items {
+            open: Some(form), ..
+        } = &mut self.mode
+        {
+            let at = Position::new(event.column, event.row);
+            let click = event.kind == MouseEventKind::Down(MouseButton::Left);
+            let browse = matches!(form.mode, Mode::Browse);
+            let code = match () {
+                () if click && browse && form.hits.generate.contains(at) => KeyCode::Tab,
+                () if click && browse && form.hits.cancel.contains(at) => KeyCode::Esc,
+                // Its buttons are taken above: a row or a scroll.
+                () => {
+                    form.mouse(event);
+                    return Outcome::Open;
+                }
+            };
+            return self.key(KeyEvent::from(code));
+        }
         if !matches!(self.mode, Mode::Browse) {
             return Outcome::Open;
         }
@@ -437,6 +509,16 @@ impl<'a> Form<'a> {
             (QuestionType::Multichoice, KeyCode::Enter | KeyCode::Char(' ')) => {
                 self.mode = Mode::Pick(0);
             }
+            (QuestionType::Table, KeyCode::Enter) => {
+                self.mode = Mode::Table(Form::fields(f.q, Some(&f.value)));
+            }
+            (QuestionType::List, KeyCode::Enter) if !f.q.fields.is_empty() => {
+                self.mode = Mode::Items {
+                    items: f.value.as_array().cloned().unwrap_or_default(),
+                    at: 0,
+                    open: None,
+                };
+            }
             (QuestionType::List, KeyCode::Enter) => {
                 let items = f.value.as_array().map(|a| a.iter().map(plain).collect());
                 self.mode = Mode::List {
@@ -466,6 +548,10 @@ impl<'a> Form<'a> {
             .filter(|&c| c == '\n' || !c.is_control())
             .collect();
         match &mut self.mode {
+            Mode::Table(form)
+            | Mode::Items {
+                open: Some(form), ..
+            } => form.paste(&pasted),
             Mode::Edit { text, .. } if multiline => drop(text.insert_str(pasted)),
             Mode::Edit { text, .. }
             | Mode::List {
@@ -559,30 +645,7 @@ impl<'a> Form<'a> {
                     }
                     *typing = Some(buffer);
                 }
-                // Alt-↑↓ (or K, J) moves the item.
-                (None, KeyCode::Up) if alt && *at > 0 && *at < items.len() => {
-                    items.swap(*at, *at - 1);
-                    *at -= 1;
-                }
-                (None, KeyCode::Down) if alt && *at + 1 < items.len() => {
-                    items.swap(*at, *at + 1);
-                    *at += 1;
-                }
-                (None, KeyCode::Char('K')) if *at > 0 && *at < items.len() => {
-                    items.swap(*at, *at - 1);
-                    *at -= 1;
-                }
-                (None, KeyCode::Char('J')) if *at + 1 < items.len() => {
-                    items.swap(*at, *at + 1);
-                    *at += 1;
-                }
-                (None, KeyCode::Up | KeyCode::Char('k')) if !alt => *at = at.saturating_sub(1),
-                (None, KeyCode::Down | KeyCode::Char('j')) if !alt => {
-                    *at = (*at + 1).min(items.len());
-                }
-                (None, KeyCode::Char('d') | KeyCode::Delete) if *at < items.len() => {
-                    items.remove(*at);
-                }
+                (None, _) if walk(items, at, code, alt) => {}
                 (None, KeyCode::Char('a')) => {
                     *at = items.len();
                     *typing = Some(editor(""));
@@ -612,7 +675,88 @@ impl<'a> Form<'a> {
                 }
                 (None, _) => {}
             },
+            Mode::Table(form) => match done(form, key) {
+                Some(Some(value)) => {
+                    f.value = value;
+                    self.mode = Mode::Browse;
+                }
+                Some(None) => self.mode = Mode::Browse,
+                None => {}
+            },
+            Mode::Items { items, at, open } => match open {
+                Some(form) => {
+                    match done(form, key) {
+                        Some(Some(item)) if *at == items.len() => items.push(item),
+                        Some(Some(item)) => items[*at] = item,
+                        Some(None) => {}
+                        None => return,
+                    }
+                    *open = None;
+                }
+                None => match code {
+                    _ if walk(items, at, code, alt) => {}
+                    KeyCode::Char('a') => {
+                        *at = items.len();
+                        *open = Some(Form::fields(f.q, None));
+                    }
+                    KeyCode::Enter => *open = Some(Form::fields(f.q, items.get(*at))),
+                    KeyCode::Tab => {
+                        f.value = toml::Value::Array(std::mem::take(items));
+                        self.mode = Mode::Browse;
+                    }
+                    // As a list: changed, a second Esc.
+                    KeyCode::Esc => {
+                        if quitting || self.before.as_array() == Some(items) {
+                            self.mode = Mode::Browse;
+                        } else {
+                            self.quitting = true;
+                        }
+                    }
+                    _ => {}
+                },
+            },
         }
+    }
+}
+
+/// A key on a list's items: ↑↓ moves the cursor (to `items.len()`, add one), Alt-↑↓ (or K, J)
+/// the item, `d` deletes it; `false` for another key.
+fn walk<T>(items: &mut Vec<T>, at: &mut usize, code: KeyCode, alt: bool) -> bool {
+    let on = *at < items.len();
+    match code {
+        KeyCode::Up if alt && *at > 0 && on => items.swap(*at, *at - 1),
+        KeyCode::Char('K') if *at > 0 && on => items.swap(*at, *at - 1),
+        KeyCode::Down if alt && *at + 1 < items.len() => items.swap(*at, *at + 1),
+        KeyCode::Char('J') if *at + 1 < items.len() => items.swap(*at, *at + 1),
+        KeyCode::Char('d') | KeyCode::Delete if on => {
+            items.remove(*at);
+            return true;
+        }
+        KeyCode::Up | KeyCode::Char('k') if !alt => {}
+        KeyCode::Down | KeyCode::Char('j') if !alt => {}
+        _ => return false,
+    }
+    // The cursor follows its item, or moves.
+    *at = match code {
+        KeyCode::Up | KeyCode::Char('K' | 'k') => at.saturating_sub(1),
+        _ => (*at + 1).min(items.len()),
+    };
+    true
+}
+
+/// A key in a table's form: `Some(Some(table))` when done (Tab, Ctrl-S, its Done button) and
+/// its answers pass, `Some(None)` cancelled (Esc, its Cancel button), `None` still open.
+fn done(form: &mut Form, key: KeyEvent) -> Option<Option<toml::Value>> {
+    let browse = matches!(form.mode, Mode::Browse);
+    let outcome = match key.code {
+        KeyCode::Esc if browse => Outcome::Cancel,
+        KeyCode::Tab if browse => form.generate(),
+        _ => form.key(key),
+    };
+    match outcome {
+        Outcome::Open => None,
+        Outcome::Cancel => Some(None),
+        Outcome::Generate => Some(Some(toml::Value::Table(form.answers()))),
     }
 }
 
@@ -836,6 +980,78 @@ default = {}
             &[KeyCode::Backspace, KeyCode::Char('8'), KeyCode::Enter],
         );
         assert_eq!(form.answers().get("size"), Some(&8.into()));
+    }
+
+    #[test]
+    fn a_table_and_a_list_of_tables_in_their_popups() {
+        let spec = r#"
+[template]
+name = "t"
+[questions.db]
+type = "table"
+[questions.db.fields.host]
+type = "string"
+default = "localhost"
+[questions.db.fields.port]
+type = "int"
+default = 5432
+[questions.services]
+type = "list"
+default = []
+[questions.services.fields.name]
+type = "string"
+validate = "^[a-z]+$"
+"#;
+        let spec = TemplateSpec::parse(spec).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
+        // The table's fields, its own table: the port changed, Tab done.
+        press(&mut form, &[KeyCode::Enter, KeyCode::Down, KeyCode::Enter]);
+        press(&mut form, &[KeyCode::Backspace; 4]);
+        press(&mut form, &typed("6543"));
+        press(&mut form, &[KeyCode::Enter, KeyCode::Tab]);
+        let db = form.answers()["db"].clone();
+        assert_eq!(db["port"].as_integer(), Some(6543));
+        assert_eq!(db["host"].as_str(), Some("localhost"));
+        // Esc leaves it as it was.
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('r'), KeyCode::Esc],
+        );
+        assert!(matches!(form.mode, Mode::Browse));
+        assert_eq!(form.answers()["db"], db);
+        // A list of tables: `a` opens an item's fields; a field without answer is refused.
+        row(&mut form, "services");
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('a'), KeyCode::Tab],
+        );
+        assert!(matches!(&form.mode, Mode::Items { open: Some(item), .. }
+            if matches!(&item.mode, Mode::Edit { error: Some(_), .. })));
+        press(&mut form, &typed("web"));
+        press(&mut form, &[KeyCode::Enter, KeyCode::Tab]);
+        press(&mut form, &[KeyCode::Char('a')]);
+        press(&mut form, &[KeyCode::Enter]);
+        press(&mut form, &typed("db"));
+        press(&mut form, &[KeyCode::Enter, KeyCode::Tab]);
+        // The cursor on the item added: moved up, then done.
+        press(&mut form, &[KeyCode::Char('K'), KeyCode::Tab]);
+        let names: Vec<_> = form.answers()["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["db", "web"]);
+        assert_eq!(form.generate(), Outcome::Generate);
+        // A refused item: Generate opens it, its field with why.
+        let bad = toml::Value::Array(vec![
+            "name = \"Bad\"".parse::<toml::Table>().unwrap().into(),
+        ]);
+        form.fields[1].value = bad;
+        assert_eq!(form.generate(), Outcome::Open);
+        assert!(matches!(&form.mode, Mode::Items { open: Some(item), .. }
+            if matches!(&item.mode, Mode::Edit { error: Some(_), .. })));
     }
 
     #[test]
