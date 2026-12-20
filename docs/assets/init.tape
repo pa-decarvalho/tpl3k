@@ -26,13 +26,12 @@ Wait+Screen@60s /QUESTIONS/
 Sleep 1s
 
 # description
-Down 3
+Down 2
 Sleep 400ms
 Enter
 Type "A library made by tpl3k"
 Sleep 400ms
-# A text of several lines: Esc ends it.
-Escape
+Enter
 Sleep 600ms
 
 # python_version, then use_click
@@ -59,7 +58,7 @@ Enter
 Sleep 800ms
 
 # The second template's tab: the CI platform, the coverage
-Type "]"
+Tab
 Sleep 1.2s
 Enter
 Sleep 600ms
