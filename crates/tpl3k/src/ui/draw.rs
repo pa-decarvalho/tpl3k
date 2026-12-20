@@ -35,8 +35,14 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
     let template = Span::styled(format!("{} ", page.template), fg(AQUA));
     // The logo with every tab's template name (the header keeps its height from tab to tab),
     // else the title on one line.
-    let longest = pages.iter().map(|p| p.template.chars().count() + 1).max();
-    let wide = 1 + logo()[0].width() + 2 + longest.unwrap_or(0) <= usize::from(frame.area().width);
+    let longest = pages
+        .iter()
+        .map(|p| Span::raw(&p.template).width() + 1)
+        .max();
+    let area = frame.area();
+    // A short terminal keeps its rows for the questions.
+    let wide = logo()[0].width() + 2 + longest.unwrap_or(0) <= usize::from(area.width)
+        && area.height >= 14;
     let [head, top, tabs, refused, body, bottom, foot] = Layout::vertical([
         Constraint::Length(if wide { 2 } else { 1 }),
         Constraint::Length(1),
