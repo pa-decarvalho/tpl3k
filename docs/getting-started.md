@@ -9,8 +9,6 @@ $ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --p
 $ cd my-app
 ```
 
-![tpl3k init of two templates: the questions' screen, a tab each, then the files written](assets/init.gif)
-
 `--trust`: this template runs commands, `git init` after the first sync and
 a migration at some upgrades. tpl3k runs a template's commands only when you
 trust it: `--trust` for one command, or its source in `trusted_sources` of
@@ -149,6 +147,8 @@ $ tpl3k --trust init gh:pa-decarvalho/tpl3k-template-example \
     gh:pa-decarvalho/tpl3k-template-example-ci --project my-app \
     -a project_name=my-app -a tpl3k-template-example-ci.coverage=80
 ```
+
+![tpl3k init of two templates: the questions' screen, a tab each, then the files written](assets/init.gif)
 
 A layer's answer wins over `[shared]`, also one from the file over an
 `--answer` without a prefix.

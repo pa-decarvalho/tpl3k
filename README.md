@@ -31,6 +31,8 @@ with no Python to install.
 
 Several templates can be stacked on one project, as layers, and share variables and files: see [Several templates](https://pa-decarvalho.github.io/tpl3k/several-templates/).
 
+<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/init.gif" alt="tpl3k init of two templates: the questions' screen, a tab each, then the files written">
+
 A template to look at or to start from: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
 
 ## Install
@@ -53,8 +55,6 @@ questions in one screen, their defaults filled in:
 $ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
 $ cd my-app
 ```
-
-<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/init.gif" alt="tpl3k init of two templates: the questions' screen, a tab each, then the files written">
 
 `--trust`: this template runs commands, `git init` after the first sync and
 a migration at some upgrades. tpl3k runs a template's commands only when you

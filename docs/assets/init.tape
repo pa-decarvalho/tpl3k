@@ -1,4 +1,6 @@
 # `mise run vhs:demo` makes init.gif: tpl3k init of two templates, in the questions' screen.
+# It follows the templates' latest releases: a question added there may need the keys below
+# changed. A step that does not come fails the task (Wait).
 Output docs/assets/init.gif
 Require tpl3k
 
@@ -17,10 +19,11 @@ Show
 
 Type "tpl3k --trust init gh:pa-decarvalho/tpl3k-template-example \"
 Enter
-Type "  gh:pa-decarvalho/tpl3k-template-example-ci --project my-app"
+Type "  gh:pa-decarvalho/tpl3k-template-example-ci --project my-app -a project_name=my-app"
 Sleep 500ms
 Enter
-Sleep 5s
+Wait+Screen@60s /QUESTIONS/
+Sleep 1s
 
 # description
 Down 3
@@ -58,8 +61,6 @@ Sleep 800ms
 # The second template's tab: the CI platform, the coverage
 Type "]"
 Sleep 1.2s
-Down
-Sleep 400ms
 Enter
 Sleep 600ms
 Down
@@ -75,9 +76,10 @@ Enter
 Sleep 1s
 
 Ctrl+S
-Sleep 6s
+Wait+Line@60s /^\$\s*$/
+Sleep 2s
 
-Type "ls -A my-app"
+Type "ls -lgoA my-app"
 Sleep 400ms
 Enter
 Sleep 3s
