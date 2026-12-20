@@ -132,14 +132,17 @@ An `--answer` wins over the file: here `use_click` is `false`. The answers go in
 if written there. Without a terminal tpl3k asks nothing: a question left
 without an answer or a default is an error.
 
-`init` takes several templates too, the layers in that order, asked in one
+Since tpl3k 0.16, `init` takes several templates too, the layers in that order, asked in one
 screen (a tab each). An answer without a prefix then goes to `[shared]`, seen
-by every template that asks it; `-a ci.stage=deploy`, or a `[ci]` table in
-the file, is the `ci` layer's only:
+by every template that asks it; `-a <layer>.<key>=<value>`, or a table named
+as the layer in the file, is that layer's only. With
+[tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci),
+made to go on top of the example:
 
 ```console
-$ tpl3k init gh:pa-decarvalho/tpl3k-template-example ./ci --project my-app \
-    -a project_name=my-app -a ci.stage=deploy
+$ tpl3k --trust init gh:pa-decarvalho/tpl3k-template-example \
+    gh:pa-decarvalho/tpl3k-template-example-ci --project my-app \
+    -a project_name=my-app -a tpl3k-template-example-ci.coverage=80
 ```
 
 A layer's answer wins over `[shared]`, also one from the file over an

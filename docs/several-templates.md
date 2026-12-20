@@ -4,7 +4,11 @@ One project, three templates: `base` for what every project has, `python`
 for the package, `ci` for the GitLab pipeline. Each has its own repository and
 its own releases. Their sources:
 [tests/fixtures/layers](https://github.com/pa-decarvalho/tpl3k/tree/main/tests/fixtures/layers),
-run by tpl3k's own tests.
+run by tpl3k's own tests. Two templates to try for real:
+[tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example) and
+[tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci),
+made to go on top of it (it reads the example's layer under its default name,
+`tpl3k-template-example`).
 
 ```console
 $ tpl3k init https://gitlab.example.com/templates/base \
