@@ -45,6 +45,8 @@ A template to look at or to start from: [tpl3k-template-example](https://github.
 | A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
 | [Docker](https://github.com/pa-decarvalho/tpl3k/pkgs/container/tpl3k) | `docker run --rm -it -v "$PWD:/project" --user "$(id -u):$(id -g)" ghcr.io/pa-decarvalho/tpl3k sync` |
 
+With Docker, `-it` gives the questions' screen; in CI, leave it out.
+
 Tab can complete the commands: see [Shell completion](https://pa-decarvalho.github.io/tpl3k/commands/#shell-completion).
 
 ## Quick start

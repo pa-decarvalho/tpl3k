@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Fail on a HIGH or CRITICAL vulnerability that has a fix, in IMAGE (default: tpl3k:local, from docker:image)"
+#MISE description="Fail on a HIGH or CRITICAL vulnerability that has a fix, in IMAGE (default: tpl3k:local, from docker:image), for PLATFORM (default: this machine's)"
 set -euo pipefail
 trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-  "${IMAGE:-tpl3k:local}"
+  ${PLATFORM:+--platform "$PLATFORM"} "${IMAGE:-tpl3k:local}"

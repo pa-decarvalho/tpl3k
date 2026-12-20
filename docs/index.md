@@ -31,6 +31,8 @@ shows it: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-templa
 | A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
 | [Docker](https://github.com/pa-decarvalho/tpl3k/pkgs/container/tpl3k) | `docker run --rm -it -v "$PWD:/project" --user "$(id -u):$(id -g)" ghcr.io/pa-decarvalho/tpl3k sync` |
 
+With Docker, `-it` gives the questions' screen; in CI, leave it out.
+
 Then `tpl3k --version`.
 
 ## How it works

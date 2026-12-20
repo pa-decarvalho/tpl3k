@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="The Docker image from dist/'s Linux binaries: loaded as tpl3k:local for this machine's platform, or, with IMAGE and TAG, pushed for linux/amd64 and linux/arm64"
+#MISE description="The Docker image from dist/'s Linux binaries: loaded as tpl3k:local for this machine's platform, or, with IMAGE and TAG, pushed for linux/amd64 and linux/arm64, scanned, then `latest` if TAG is the newest release"
 set -euo pipefail
 context=target/docker
 rm -rf "$context"
@@ -10,10 +10,24 @@ for arch in amd64:x86_64 arm64:aarch64; do
     tar -xzf "$archive" -C "$context/${arch%%:*}"
   fi
 done
-if [ -n "${IMAGE:-}" ]; then
-  docker buildx build --platform linux/amd64,linux/arm64 --file Dockerfile \
-    --tag "$IMAGE:$TAG" --tag "$IMAGE:latest" --push "$context"
-else
+if [ -z "${IMAGE:-}" ]; then
+  arch=$(docker version --format '{{.Server.Arch}}')
+  if [ ! -d "$context/$arch" ]; then
+    target=$([ "$arch" = arm64 ] && echo aarch64 || echo x86_64)-unknown-linux-musl
+    echo "no Linux binary for $arch in dist/: TARGET=$target mise run cargo:build first" >&2
+    exit 1
+  fi
   docker buildx build --file Dockerfile --tag tpl3k:local --load "$context"
   docker run --rm tpl3k:local --version
+  exit
+fi
+docker buildx build --platform linux/amd64,linux/arm64 --file Dockerfile \
+  --tag "$IMAGE:$TAG" --push "$context"
+# What was pushed, each platform: `apk add` ran again, arm64's was never scanned.
+for platform in linux/amd64 linux/arm64; do
+  PLATFORM=$platform IMAGE="$IMAGE:$TAG" mise run trivy:scan
+done
+# A release published again (an older tag by hand) leaves `latest` where it is.
+if [ "$TAG" = "$(gh release view --json tagName --jq .tagName)" ]; then
+  docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$TAG"
 fi

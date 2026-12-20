@@ -257,9 +257,10 @@ jobs:
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
 
-  # The image for linux/amd64 and linux/arm64, as scanned (docker-build), to ghcr.io.
+  # The image for linux/amd64 and linux/arm64 to ghcr.io, on a tag only (by hand on a branch,
+  # it would be named after it): each platform scanned once pushed, `latest` last.
   docker:
-    if: github.event_name != 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -273,7 +274,7 @@ jobs:
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache: false # what is published never comes from a cache another run could write
-          install: false # docker is on the runner
+          install_args: aqua:aquasecurity/trivy
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: tpl3k-*-linux-musl
@@ -289,4 +290,4 @@ jobs:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
-          MISE_TASK_RUN_AUTO_INSTALL: false # nothing to install
+          MISE_TASK_RUN_AUTO_INSTALL: false # trivy only

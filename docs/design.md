@@ -644,6 +644,11 @@ request and the tag (`docker-build`, before the push), on a pull request
 that changes the image, and weekly on the published `latest`
 (`docker.yml`). Dependabot bumps Alpine, pinned by digest, as a `fix`.
 The GitHub Container Registry: no account nor secret, the workflow token.
+On the tag, the pushed image is scanned again, each platform (`apk add` ran
+again, arm64 is emulated), then `latest` moves if the tag is the newest
+release. The package is created private: made public once, by hand. Trivy
+sees Alpine's packages, not the crates in the binary (no cargo-auditable):
+those are cargo-deny's and Dependabot's.
 
 - Stages: lint and test on pull requests, build on the release one, release
   on main (Releasaurus tags `X.Y.Z`), build and publish on the tag
