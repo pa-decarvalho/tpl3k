@@ -250,7 +250,11 @@ fn run(cli: Cli) -> Result<u8> {
         verbose: cli.verbose,
         upgrade: false,
         trust: cli.trust,
-        no_color: cli.color == ColorChoice::Never,
+        color: match cli.color {
+            ColorChoice::Always => Some(true),
+            ColorChoice::Never => Some(false),
+            ColorChoice::Auto => None,
+        },
     };
     let conflicts = |written: bool| if written { 2 } else { 0 };
     let manifest = &manifest_path(&cli.project);

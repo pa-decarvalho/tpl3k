@@ -40,46 +40,57 @@ fn config() -> Result<toml::Table> {
                 .wrap_err_with(|| format!("cannot read {}", path.display()));
         }
     };
-    checked(&text).map_err(|why| miette!("{}: {why}", path.display()))
+    checked(&text).map_err(|why| at(&why))
 }
 
-/// The config's text, parsed, its keys and values checked.
+/// The config's text, parsed, its keys known; each value is checked where it is used, so that
+/// a wrong theme does not stop a trust check.
 fn checked(text: &str) -> std::result::Result<toml::Table, String> {
     let config: toml::Table = text.parse().map_err(|e| format!("{e}"))?;
-    for (key, value) in &config {
-        let texts = |v: &toml::Value| v.as_array().is_some_and(|a| a.iter().all(|t| t.is_str()));
-        match key.as_str() {
-            "trusted_sources" if !texts(value) => {
-                return Err("trusted_sources is a list of texts".into());
-            }
-            "theme" if !matches!(value.as_str(), Some("3000" | "terminal" | "none")) => {
-                return Err(r#"theme is "3000", "terminal" or "none""#.into());
-            }
-            "trusted_sources" | "theme" => {}
-            _ => return Err(format!("unknown key {key:?}")),
-        }
+    match config
+        .keys()
+        .find(|k| !["trusted_sources", "theme"].contains(&k.as_str()))
+    {
+        Some(key) => Err(format!("unknown key {key:?}")),
+        None => Ok(config),
     }
-    Ok(config)
+}
+
+fn sources(config: &toml::Table) -> std::result::Result<Vec<&str>, String> {
+    let Some(list) = config.get("trusted_sources") else {
+        return Ok(Vec::new());
+    };
+    let texts = list
+        .as_array()
+        .and_then(|a| a.iter().map(|v| v.as_str()).collect());
+    texts.ok_or_else(|| "trusted_sources is a list of texts".into())
+}
+
+fn theme_of(config: &toml::Table) -> std::result::Result<Option<String>, String> {
+    match config.get("theme").map(|v| v.as_str()) {
+        None => Ok(None),
+        Some(Some(theme @ ("3000" | "terminal" | "none"))) => Ok(Some(theme.to_owned())),
+        Some(_) => Err(r#"theme is "3000", "terminal" or "none""#.into()),
+    }
 }
 
 /// Whether the config trusts `src`: one of its `trusted_sources` starts it.
 pub fn trusted(src: &str) -> Result<bool> {
     let config = config()?;
-    let list = config.get("trusted_sources").and_then(|v| v.as_array());
-    let prefixes: Vec<&str> = list
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str())
-        .collect();
-    Ok(allowed(&prefixes, src))
+    Ok(allowed(&sources(&config).map_err(|why| at(&why))?, src))
 }
 
 /// The config's `theme` for the questions' screen, if any.
 pub fn theme() -> Result<Option<String>> {
-    Ok(config()?
-        .get("theme")
-        .and_then(|v| v.as_str())
-        .map(str::to_owned))
+    theme_of(&config()?).map_err(|why| at(&why))
+}
+
+/// A mistake in the config, with its path.
+fn at(why: &str) -> miette::Report {
+    let path = config_path()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    miette!("{path}: {why}")
 }
 
 /// Whether one of `prefixes` starts `src`.
@@ -102,11 +113,19 @@ mod tests {
     #[test]
     fn the_config_is_checked() {
         let ok = super::checked("trusted_sources = [\"gh:org/\"]\ntheme = \"terminal\"\n").unwrap();
-        assert_eq!(ok["theme"].as_str(), Some("terminal"));
-        let err = |text| super::checked(text).unwrap_err();
-        assert!(err("theme = \"dark\"").contains("theme is"));
-        assert!(err("trusted_sources = \"gh:org/\"").contains("list of texts"));
-        assert!(err("colour = 1").contains("unknown key"));
+        assert_eq!(super::theme_of(&ok).unwrap().as_deref(), Some("terminal"));
+        assert_eq!(super::sources(&ok).unwrap(), ["gh:org/"]);
+        // A wrong theme stops the screen, not the trust check.
+        let wrong = super::checked("trusted_sources = [\"gh:org/\"]\ntheme = \"dark\"").unwrap();
+        assert!(super::theme_of(&wrong).unwrap_err().contains("theme is"));
+        assert_eq!(super::sources(&wrong).unwrap(), ["gh:org/"]);
+        let bad = super::checked("trusted_sources = \"gh:org/\"").unwrap();
+        assert!(super::sources(&bad).unwrap_err().contains("list of texts"));
+        assert!(
+            super::checked("colour = 1")
+                .unwrap_err()
+                .contains("unknown key")
+        );
     }
 
     #[test]

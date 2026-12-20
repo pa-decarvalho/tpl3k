@@ -235,9 +235,9 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
         .bottom_margin(1);
     let mut columns = widths(form).map(Constraint::Length).to_vec();
     columns.truncate(shown_columns);
+    // A long name leaves half the room to the rest.
+    columns[1] = Constraint::Length(widths(form)[1].min(area.width / 2));
     if shown_columns == 3 {
-        // A long name leaves half the room to the answers.
-        columns[1] = Constraint::Length(widths(form)[1].min(area.width / 2));
         columns[2] = Constraint::Min(0);
     }
     let selected = if form.focus == Focus::Table {
@@ -509,14 +509,15 @@ pub enum Colors {
 }
 
 impl Colors {
-    /// For the user's `theme`, from the environment.
-    pub fn detect(theme: Option<&str>) -> Self {
-        Self::from_env(theme, |name| std::env::var(name).ok())
+    /// For the user's `theme`, from the environment; `always`: `--color always`, past
+    /// `NO_COLOR`.
+    pub fn detect(theme: Option<&str>, always: bool) -> Self {
+        Self::from_env(theme, always, |name| std::env::var(name).ok())
     }
 
-    fn from_env(theme: Option<&str>, var: impl Fn(&str) -> Option<String>) -> Self {
+    fn from_env(theme: Option<&str>, always: bool, var: impl Fn(&str) -> Option<String>) -> Self {
         let set = |name| var(name).filter(|v| !v.is_empty());
-        if set("NO_COLOR").is_some() || theme == Some("none") {
+        if (set("NO_COLOR").is_some() && !always) || theme == Some("none") {
             Self::None
         } else if theme == Some("terminal") {
             Self::Terminal
@@ -547,13 +548,13 @@ pub fn paint(buffer: &mut Buffer, colors: Colors) {
             }
             (cell.fg, cell.bg) = (Color::Reset, Color::Reset);
         } else {
-            (cell.fg, cell.bg) = (fewer(cell.fg, colors), fewer(cell.bg, colors));
+            (cell.fg, cell.bg) = (fewer(cell.fg, colors, false), fewer(cell.bg, colors, true));
         }
     }
 }
 
 /// An RGB colour in the 256 or the 16 colours.
-fn fewer(c: Color, colors: Colors) -> Color {
+fn fewer(c: Color, colors: Colors, background: bool) -> Color {
     let Color::Rgb(r, g, b) = c else { return c };
     if colors == Colors::Indexed {
         // The popup a grey lighter than the screen, which is 233 as it.
@@ -568,7 +569,8 @@ fn fewer(c: Color, colors: Colors) -> Color {
         false => (Color::Black, Color::White, Color::Gray),
     };
     let named = [
-        (BG, back),
+        // As a text's colour, on a lit background (a title, a button): dark on any terminal.
+        (BG, if background { back } else { Color::Black }),
         (POPUP, back),
         (CHROME, text),
         (SILVER, quiet),
@@ -793,7 +795,7 @@ default = []
     #[test]
     fn colours_follow_the_terminal() {
         let env = |pairs: &'static [(&str, &str)]| {
-            Colors::from_env(None, move |name| {
+            Colors::from_env(None, false, move |name| {
                 pairs
                     .iter()
                     .find(|(k, _)| *k == name)
@@ -813,13 +815,23 @@ default = []
             assert_eq!(env(&[("TERM", "xterm")]), Colors::Ansi);
             assert_eq!(env(&[("TERM", "xterm-direct")]), Colors::Rgb);
         }
-        assert_eq!(Colors::from_env(Some("none"), |_| None), Colors::None);
         assert_eq!(
-            Colors::from_env(Some("terminal"), |_| None),
+            Colors::from_env(Some("none"), false, |_| None),
+            Colors::None
+        );
+        let terminal = Colors::from_env(Some("terminal"), false, |_| None);
+        assert_eq!(terminal, Colors::Terminal);
+        let no_color = |name: &str| (name == "NO_COLOR").then(|| "1".to_owned());
+        assert_eq!(
+            Colors::from_env(Some("terminal"), false, no_color),
+            Colors::None
+        );
+        // `--color always` wins over NO_COLOR, not over the theme `none`.
+        assert_eq!(
+            Colors::from_env(Some("terminal"), true, no_color),
             Colors::Terminal
         );
-        let no_color = |name: &str| (name == "NO_COLOR").then(|| "1".to_owned());
-        assert_eq!(Colors::from_env(Some("terminal"), no_color), Colors::None);
+        assert_eq!(Colors::from_env(Some("none"), true, no_color), Colors::None);
         assert_eq!(indexed(0, 0, 0), 16);
         assert_eq!(indexed(255, 255, 255), 231);
         assert_eq!(indexed(0x14, 0x14, 0x1c), 233);
@@ -945,7 +957,7 @@ default = []
             current: 0,
             refused: None,
             folder: None,
-            theme: None,
+            color: None,
         }
     }
 

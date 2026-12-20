@@ -346,12 +346,7 @@ pub fn prepare_from(
         current: 0,
         refused: None,
         folder: new_project.then(|| root.display().to_string()),
-        // Read only for the screen: a config's mistake does not stop a sync that asks nothing.
-        theme: match (git.no_color, pages.is_empty()) {
-            (true, _) => Some("none".to_owned()),
-            (false, true) => None,
-            (false, false) => crate::trust::theme()?,
-        },
+        color: git.color,
     };
     let (rendered, before, mut after, hooks, messages) = 'screen: loop {
         if !pages.is_empty() {

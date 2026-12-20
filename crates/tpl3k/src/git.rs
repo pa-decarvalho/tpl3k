@@ -27,8 +27,9 @@ pub struct Git {
     /// `--trust`: the templates may run their migrations' commands (not Git's: carried with
     /// the options every sync gets).
     pub trust: bool,
-    /// `--color never`: the questions' screen without colour (carried as `trust`).
-    pub no_color: bool,
+    /// `--color always` (`Some(true)`) or `never`: for the questions' screen (carried as
+    /// `trust`).
+    pub color: Option<bool>,
 }
 
 pub fn is_git(src: &str) -> bool {
