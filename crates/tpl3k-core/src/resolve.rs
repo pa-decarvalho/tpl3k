@@ -266,7 +266,13 @@ pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error>
     if let (Some(re), Some(s)) = (&q.validate, value.as_str()) {
         // Checked by TemplateSpec::parse.
         if !regex::Regex::new(re).expect("valid regex").is_match(s) {
-            return invalid(format!("{s:?} does not match {re}"));
+            // A secret's text is never shown, in a CI's log neither.
+            let s = if q.secret {
+                "the secret".into()
+            } else {
+                format!("{s:?}")
+            };
+            return invalid(format!("{s} does not match {re}"));
         }
     }
     Ok(())

@@ -110,6 +110,16 @@ impl Question {
             .map_or_else(|| choice.to_string(), str::to_owned)
     }
 
+    /// The environment variable that gives the secret `name` (#166): `db-password` gives
+    /// `TPL3K_SECRET_DB_PASSWORD`, a name a shell can set.
+    pub fn secret_var(name: &str) -> String {
+        let name = name.chars().map(|c| match c.is_ascii_alphanumeric() {
+            true => c.to_ascii_uppercase(),
+            false => '_',
+        });
+        format!("TPL3K_SECRET_{}", name.collect::<String>())
+    }
+
     /// A table the screen never asks: given in the project's manifest.
     pub fn is_free_table(&self) -> bool {
         self.kind == QuestionType::Table && self.fields.is_empty()

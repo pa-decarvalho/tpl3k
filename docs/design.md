@@ -519,9 +519,13 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   A secret question (#166), as Terraform's `sensitive` variables and
   `TF_VAR_<name>`: a `string` of one line, typed masked (dots in the screen,
   inquire's `Password` without it), never stored: not the manifest, the lock
-  nor the cache (a rendered file that holds it is no base: a Git layer's base
-  is rendered again from its locked commit with it). Each sync takes it from
-  `TPL3K_SECRET_<NAME>`, else asks it in a terminal, else stops: its default
+  nor the cache (a file the secret changes, found by rendering again with a
+  stand-in, is no base: a Git layer's base is rendered again from its locked
+  commit with it; a changed secret or a folder template leaves none, a file
+  changed on both sides is a conflict). An invalid secret is refused without
+  its text; an `[exports]` value holding one is a warning. Each sync takes it from
+  `TPL3K_SECRET_<NAME>` (a character a shell cannot write as `_`), else asks it
+  in a terminal (once per run: `init` in another folder), else stops: its default
   never stands in, it would replace what it rendered. The prefix is fixed: a
   template cannot read another variable (`AWS_SECRET_ACCESS_KEY`). Refused as
   an `--answer` or in the manifest (committed, the shell's history). Rejected:

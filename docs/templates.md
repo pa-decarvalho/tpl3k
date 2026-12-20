@@ -148,6 +148,9 @@ variable `TPL3K_SECRET_<NAME>` (`TPL3K_SECRET_DB_PASSWORD` here), else asks it
 in a terminal, typed masked (its `default`, if any, with Enter alone).
 Without a terminal (CI, `--no-input`) and without the variable, the sync
 stops: its default never replaces it, as it would in the file it rendered.
+`check`, `status` and `diff` render the templates too: a CI job that runs
+them sets the variable from its own secrets. A name a shell cannot write is
+written with `_`: `db-password` is `TPL3K_SECRET_DB_PASSWORD`.
 
 ```sh
 export TPL3K_SECRET_DB_PASSWORD="$(op read op://dev/db/password)"
@@ -158,8 +161,14 @@ The template never chooses the variable: it reads only `TPL3K_SECRET_*`,
 never the rest of your environment. A secret is never an `--answer` nor in
 the manifest (`[shared]` included): refused, since both are kept in a file
 Git commits (and the shell's history). A secret is a `string` of one line.
-What a template writes with it, a file, an `[exports]` value or a hook's
-command, is the template's to keep private.
+What a template writes with it, a file, an `[exports]` value (tpl3k warns:
+the lock keeps it) or a hook's command, is the template's to keep private.
+
+The files a secret changes are not kept in `.tpl3k/cache`: to merge them, a
+sync renders their last version again from the template's locked commit,
+with the secret. A secret changed since, or a template in a folder rather
+than Git, leaves no such version: a file changed both locally and by the
+template is then a conflict (one changed only by the template is written).
 
 ### Labels of the choices
 

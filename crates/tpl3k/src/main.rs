@@ -479,9 +479,8 @@ const SYNC: &str = "Then run `tpl3k sync`\n";
 const ANSWER_THEN_SYNC: &str = "Answer the template's questions there, then run `tpl3k sync`\n";
 
 /// `--no-sync`: the questions of the last layer's template, and the version `init` pins.
-/// Returns whether it has questions.
-/// `--no-sync`: the last layer's questions as comments. `answers`: refused for a secret, which
-/// the manifest written now would hold (a sync moves it to the cache).
+/// Returns whether it has questions. `answers`: refused for a secret, which the manifest
+/// written now would keep.
 fn add_questions(
     manifest: &mut ManifestFile,
     root: &Path,
@@ -501,16 +500,15 @@ fn add_questions(
     } else {
         template::read(&sync::local_source(root, &layer.src))?.0
     };
-    // `<key>`, or `<layer>.<key>` with `init`.
-    let nested = answers
-        .values()
-        .filter_map(toml::Value::as_table)
-        .flat_map(|t| t.keys());
+    // `<key>`, or `<layer>.<key>` with `init`: this layer's.
+    let name = manifest.manifest().layers[index].name();
+    let nested = answers.get(name).and_then(toml::Value::as_table);
+    let nested = nested.into_iter().flat_map(|t| t.keys());
     let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
     if let Some(name) = answers.keys().chain(nested).find(|name| secret(name)) {
         return Err(miette!(
-            "{name:?} is a secret: not an --answer, which the manifest keeps; set TPL3K_SECRET_{}",
-            name.to_uppercase()
+            "{name:?} is a secret: not an --answer, which the manifest keeps; set {}",
+            tpl3k_core::model::Question::secret_var(name)
         ));
     }
     manifest

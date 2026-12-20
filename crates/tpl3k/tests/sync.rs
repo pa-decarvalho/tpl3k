@@ -608,7 +608,7 @@ fn a_secret_comes_from_the_environment_and_is_never_stored() {
     fs::create_dir_all(d.join("tpl/template")).unwrap();
     fs::write(
         d.join("tpl/.tpl3k/template.toml"),
-        "[template]\nname = \"t\"\n[questions.token]\ntype = \"string\"\nsecret = true\ndefault = \"\"\n",
+        "[template]\nname = \"t\"\n[questions.token]\ntype = \"string\"\nsecret = true\nvalidate = \"^s\"\n",
     )
     .unwrap();
     fs::write(d.join("tpl/template/.env.j2"), "TOKEN={{ token }}\n").unwrap();
@@ -624,6 +624,15 @@ fn a_secret_comes_from_the_environment_and_is_never_stored() {
     let out = with_token(&p, None, &["sync", "--no-input"], 1);
     assert!(out.contains("TPL3K_SECRET_TOKEN"), "{out}");
     assert_eq!(read(&p, ".env"), "TOKEN=s3cr3t\n");
+    // Refused, never shown: a CI's log keeps it.
+    let out = with_token(&p, Some("zzq9"), &["sync", "--no-input"], 1);
+    assert!(
+        out.contains("the secret does not match") && !out.contains("zzq9"),
+        "{out}"
+    );
+    // Changed, the file untouched: written again.
+    with_token(&p, Some("s2"), &["sync", "--no-input"], 0);
+    assert_eq!(read(&p, ".env"), "TOKEN=s2\n");
     // Never an --answer nor in the manifest, which is committed.
     let shared = read(&p, ".tpl3k/project.toml").replace("[shared]", "[shared]\ntoken = \"x\"");
     fs::write(p.join(".tpl3k/project.toml"), &shared).unwrap();

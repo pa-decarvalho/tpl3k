@@ -88,7 +88,10 @@ pub enum Error {
     #[error("no answer for the secret {0:?}")]
     #[diagnostic(
         code(tpl3k::answer::secret),
-        help("set TPL3K_SECRET_{}, or answer it in a terminal", .0.to_uppercase())
+        help(
+            "set {}, or answer it in a terminal",
+            crate::model::Question::secret_var(.0)
+        )
     )]
     MissingSecret(String),
 

@@ -1,7 +1,7 @@
 //! `tpl3k sync`: renders the manifest's layers, plans against the lock and the project, then
 //! applies the plan. `apply` is the only code that writes into the project.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -34,11 +34,11 @@ pub struct SecretGiven(String);
 
 impl std::fmt::Display for SecretGiven {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let (name, var) = (&self.0, self.0.to_uppercase());
+        let (name, var) = (&self.0, Question::secret_var(&self.0));
         write!(
             f,
             "{name:?} is a secret: not in the manifest nor an --answer, which it keeps; \
-             set TPL3K_SECRET_{var}, or answer it in a terminal"
+             set {var}, or answer it in a terminal"
         )
     }
 }
@@ -68,6 +68,8 @@ pub struct Prepared {
     /// By layer name: its secret answers, never stored, for its bases rebuilt and kept out of
     /// the cache.
     secrets: BTreeMap<String, toml::Table>,
+    /// The hashes of the rendered files a secret changes: never kept in the cache.
+    secret_files: BTreeSet<String>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -109,12 +111,23 @@ type Asked = Vec<(String, toml::Value, bool)>;
 /// The manifest and the lock, from the project's root.
 pub const MANIFEST: &str = ".tpl3k/project.toml";
 pub const LOCK: &str = ".tpl3k/project.lock";
-/// A layer's secrets the environment gives, `TPL3K_SECRET_<NAME>` (#166): never stored.
-fn env_secrets(spec: &tpl3k_core::model::TemplateSpec) -> toml::Table {
+/// The secrets answered in this run, by layer: a second sync in it (`init` in a folder chosen
+/// on the screen) does not ask them again. Never written.
+static ANSWERED: std::sync::Mutex<BTreeMap<String, toml::Table>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// A layer's secrets known without asking (#166): `TPL3K_SECRET_<NAME>`, else answered in this
+/// run. Never stored.
+fn known_secrets(spec: &tpl3k_core::model::TemplateSpec, layer: &str) -> toml::Table {
+    let answered = ANSWERED.lock().expect("not poisoned");
+    let answered = answered.get(layer);
     let secrets = spec.questions.iter().filter(|(_, q)| q.secret);
-    let var = |name: &String| std::env::var(format!("TPL3K_SECRET_{}", name.to_uppercase()));
+    let value = |name: &String| match std::env::var(Question::secret_var(name)) {
+        Ok(value) => Some(value.into()),
+        Err(_) => answered?.get(name).cloned(),
+    };
     secrets
-        .filter_map(|(name, _)| Some((name.clone(), var(name).ok()?.into())))
+        .filter_map(|(name, _)| Some((name.clone(), value(name)?)))
         .collect()
 }
 
@@ -355,7 +368,7 @@ pub fn prepare_from(
             let (version, _, spec, _) = &sources[index];
             let mut given = shared.clone();
             given.extend(layer.answers.clone());
-            given.extend(env_secrets(spec));
+            given.extend(known_secrets(spec, layer.name()));
             // A layer generated before: the questions its lock has an answer for get what a
             // sync gives them, the manifest's answer, else the template's default, else the
             // lock's. Shown filled in (seen) by `upgrade`, else not: only the new ones are
@@ -410,7 +423,7 @@ pub fn prepare_from(
         folder: new_project.then(|| root.display().to_string()),
         color: git.color,
     };
-    let (rendered, before, mut after, hooks, messages, secrets) = 'screen: loop {
+    let (rendered, before, mut after, hooks, messages, secrets, secret_files) = 'screen: loop {
         if !pages.is_empty() {
             let given: Vec<_> = pages.iter().map(|p| typed[p.layer].clone()).collect();
             let Some(filled) = crate::ui::ask(&pages, &given, &at).into_diagnostic()? else {
@@ -428,6 +441,7 @@ pub fn prepare_from(
         let mut rendered = Vec::new();
         let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
         let (mut messages, mut secrets) = (Vec::new(), BTreeMap::new());
+        let mut secret_files = BTreeSet::new();
         // The exports of the layers rendered so far, by name.
         let mut exported = toml::Table::new();
         for (index, layer) in layers.iter().enumerate() {
@@ -440,7 +454,7 @@ pub fn prepare_from(
             // error ends the sync, as without a screen.
             let page = shown.filter(|_| (first || review(index)) && !typed[index].is_empty());
             let answers = loop {
-                let mut given = env_secrets(spec);
+                let mut given = known_secrets(spec, layer.name());
                 given.extend(layer.answers.clone());
                 given.extend(kept[index].clone());
                 if shown.is_some() {
@@ -515,10 +529,33 @@ pub fn prepare_from(
             // A secret goes neither to the manifest nor to the lock.
             let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
             asked.retain(|(name, _, _)| !secret(name));
-            let layer_secrets = answers.iter().filter(|(name, _)| secret(name));
-            let layer_secrets = layer_secrets.map(|(n, v)| (n.clone(), v.clone()));
-            secrets.insert(layer.name().to_owned(), layer_secrets.collect());
+            let layer_secrets: toml::Table = answers
+                .iter()
+                .filter(|(name, _)| secret(name))
+                .map(|(n, v)| (n.clone(), v.clone()))
+                .collect();
             let (tree, exports) = render::render(spec, files, &answers, &exported)?;
+            if !layer_secrets.is_empty() {
+                // The files a secret changes: rendered again with a stand-in, they differ.
+                let mut stand_in = answers.clone();
+                for name in layer_secrets.keys() {
+                    stand_in.insert(name.clone(), "\u{1}tpl3k-secret\u{1}".into());
+                }
+                let other = render::render(spec, files, &stand_in, &exported)?;
+                let differ = |(path, e): (&String, &tpl3k_core::model::FileEntry)| {
+                    let same = other.0.get(path).is_some_and(|o| o.content == e.content);
+                    (!same).then(|| plan::hash(&e.content))
+                };
+                secret_files.extend(tree.iter().filter_map(differ));
+                if other.1 != exports {
+                    eprintln!(
+                        "warning: {}: an [exports] value holds a secret: the lock, which is \
+                         committed, keeps it",
+                        layer.name()
+                    );
+                }
+            }
+            secrets.insert(layer.name().to_owned(), layer_secrets);
             let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
                 layer: layer.name().to_owned(),
                 src: layer.src.clone(),
@@ -583,9 +620,21 @@ pub fn prepare_from(
             };
             rendered.push((spec, tree, lock_layer, asked, files));
         }
-        break (rendered, before, after, hooks, messages, secrets);
+        break (
+            rendered,
+            before,
+            after,
+            hooks,
+            messages,
+            secrets,
+            secret_files,
+        );
     };
 
+    ANSWERED
+        .lock()
+        .expect("not poisoned")
+        .extend(secrets.clone());
     let targets: Vec<_> = rendered
         .iter()
         .map(|(spec, tree, layer, _, _)| Target {
@@ -740,6 +789,7 @@ pub fn prepare_from(
         messages,
         resolved,
         secrets,
+        secret_files,
     })
 }
 
@@ -880,7 +930,7 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
     let rendered = prepared.rendered.iter().flat_map(|(tree, _)| tree.values());
     // The composed files (append) are bases too. One with a secret is not kept: a Git layer's
     // is rendered again with it (`prepare`).
-    // ponytail: a secret's text searched in the bytes; a short one keeps more files out.
+    // ponytail: a composed file's secret searched as text; a short one keeps more out.
     let secrets = prepared.secrets.values().flat_map(|t| t.values());
     let secrets: Vec<_> = secrets
         .filter_map(|v| v.as_str())
@@ -891,10 +941,9 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
             .iter()
             .any(|s| content.windows(s.len()).any(|w| w == s.as_bytes()))
     };
-    for content in rendered.map(|e| &e.content).chain(&plan.composed) {
-        if has_secret(content) {
-            continue;
-        }
+    let rendered = rendered.filter(|e| !prepared.secret_files.contains(&plan::hash(&e.content)));
+    let composed = plan.composed.iter().filter(|c| !has_secret(c));
+    for content in rendered.map(|e| &e.content).chain(composed) {
         let blob = root.join(CACHE).join(blob_name(&plan::hash(content)));
         if !blob.exists()
             && let Err(e) = write_atomic(&blob, content, false)
