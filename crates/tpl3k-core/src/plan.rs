@@ -1092,38 +1092,53 @@ fn compose(
             renderers.entry(path).or_default().push(i);
         }
     }
+    // A path named exactly that no layer renders: a typo, or every `when` false.
+    for (glob, _, owner) in owners {
+        let exact = !glob.contains(['*', '?', '[', '{']);
+        let ignored = strategy(rules, None, glob, "") == Strategy::Ignore;
+        if exact && !ignored && !renderers.keys().any(|p| p == glob) {
+            warnings.push(format!(
+                "[files.{glob:?}] owner = {owner:?}: no layer renders {glob}"
+            ));
+        }
+    }
     renderers
         .into_iter()
         .map(|(path, layers)| {
-            let rule = owners.iter().rev().find(|(_, m, _)| m.is_match(path));
+            let ignored = strategy(rules, None, path, "") == Strategy::Ignore;
+            let mut rule = owners.iter().rev().find(|(_, m, _)| m.is_match(path));
+            // A path named exactly that its owner does not render (its `when` false): said, then
+            // as if no owner (#81).
+            if let Some((glob, _, owner)) = rule
+                && glob == path
+                && !layers.iter().any(|&i| targets[i].layer.name == *owner)
+            {
+                if !ignored {
+                    let others: Vec<_> = layers.iter().map(|&i| name(i)).collect();
+                    warnings.push(format!(
+                        "[files.{glob:?}] owner = {owner:?}: {owner} does not render {path}, {} \
+                         does",
+                        others.join(" and ")
+                    ));
+                }
+                rule = None;
+            }
             let of = |i: usize| {
                 let source = &targets[i].tree[path].source;
                 strategy(rules, Some(targets[i].spec), path, source)
             };
             let mismatch = layers.iter().find(|&&i| of(i) != of(layers[0]));
             let writers = match rule {
-                // A path named exactly, one layer renders it, another owns it: said, written.
-                Some((glob, _, owner))
-                    if layers.len() == 1
-                        && glob == path
-                        && targets[layers[0]].layer.name != *owner =>
-                {
-                    warnings.push(format!(
-                        "[files.\"{glob}\"] owner = \"{owner}\": {owner} does not render {path}, \
-                         {} does",
-                        name(layers[0])
-                    ));
-                    Ok(layers)
-                }
-                // A glob settles only the paths several layers render.
-                Some((glob, _, owner)) if layers.len() > 1 => layers
+                // A glob settles only the paths several layers render; a path named exactly is
+                // its owner's.
+                Some((glob, _, owner)) if layers.len() > 1 || glob == path => layers
                     .iter()
                     .copied()
                     .find(|&i| targets[i].layer.name == *owner)
                     .map(|i| vec![i])
                     .ok_or_else(|| owner_error(glob, owner, format!("it does not render {path}"))),
                 // Ignored by the project: nobody writes it.
-                _ if strategy(rules, None, path, "") == Strategy::Ignore => Ok(vec![layers[0]]),
+                _ if ignored => Ok(vec![layers[0]]),
                 _ if layers.len() == 1 => Ok(layers),
                 _ if let Some(&other) = mismatch => Err(Error::StrategyMismatch {
                     path: path.clone(),
@@ -1906,6 +1921,16 @@ mod tests {
             p.warnings,
             ["[files.\"a\"] owner = \"py\": py does not render a, base does"]
         );
+        // A typo in the path, said too; ignored by the project, not.
+        let typo = "[files.shared]\nowner = \"py\"\n[files.nope]\nowner = \"py\"\n";
+        let p = sync(&mut w, typo).unwrap();
+        assert_eq!(
+            p.warnings,
+            ["[files.\"nope\"] owner = \"py\": no layer renders nope"]
+        );
+        let ignored =
+            "[files.shared]\nowner = \"py\"\n[files.a]\nowner = \"py\"\nstrategy = \"ignore\"\n";
+        assert!(sync(&mut w, ignored).unwrap().warnings.is_empty());
         assert_eq!(p.lock.files["a"].owners, ["base"]);
         w = World::default();
 
