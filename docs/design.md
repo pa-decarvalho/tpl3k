@@ -530,7 +530,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   rebuilt from its locked commit is also rendered with the stand-in, which
   finds the real hash again. Not covered: a file several layers compose. Rejected: planning with the stand-in in the
   file (finding the secret's text back in a local file is fragile: short
-  secrets, edits on its line, two layers with one name). Each sync takes it from
+  secrets, edits on its line, two layers with one name); and keeping no
+  table at all: without the old file's hash, a changed secret cannot be told
+  from a local edit, the file would keep the old secret (`--restore` by
+  hand). The table holds no more than the file next to it. Each sync takes it from
   `TPL3K_SECRET_<NAME>` (a character a shell cannot write as `_`), else asks it
   in a terminal (once per run: `init` in another folder), else stops: its default
   never stands in, it would replace what it rendered. The prefix is fixed: a
