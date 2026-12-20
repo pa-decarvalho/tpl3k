@@ -153,11 +153,21 @@ pub fn read_lock(root: &Path) -> Result<(Option<String>, Lock)> {
                 .wrap_err_with(|| format!("cannot read {}", lock_path.display()));
         }
     };
-    let lock = text
+    let mut lock = text
         .as_deref()
         .map(Lock::parse)
         .transpose()?
         .unwrap_or_default();
+    // A conflict fixed by hand (no markers left, no `.tpl3k-new`) is closed: no `resolve` step.
+    let open = lock.files.iter().filter(|(_, f)| f.conflict);
+    let open: Vec<String> = open.map(|(path, _)| path.clone()).collect();
+    let local = read_local(root, open.iter().cloned())?;
+    for path in open {
+        let left = root.join(format!("{path}.tpl3k-new")).exists();
+        // Not fixed yet: it stays open, `status` and `check` say so.
+        let _ =
+            tpl3k_core::plan::resolve(&mut lock, &path, local.get(&path).map(Vec::as_slice), left);
+    }
     Ok((text, lock))
 }
 
@@ -181,7 +191,7 @@ pub fn read_local(
 
 /// Renders the manifest's layers and plans against the lock and the project. Writes nothing
 /// in the project, but for the migrations' `before` commands when `run`; a Git layer may fetch
-/// into `.tpl3k/git/`. `only`: `sync --layer`.
+/// into `.tpl3k/git/`. `only`: `sync <name>`.
 pub fn prepare(
     manifest_path: &Path,
     git: Git,
@@ -275,7 +285,7 @@ pub fn prepare_from(
             locked.is_none_or(|l| l.src != layer.src)
         })
         .collect();
-    // `sync --layer`: the other layers stay as locked, their commands wait.
+    // `sync <name>`: the other layers stay as locked, their commands wait.
     let synced = |layer: &Layer| only.is_none_or(|n| n == layer.name());
     let terminal = !no_input && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     // `upgrade` shows every question of the layers it moves, to change their answers.
@@ -487,7 +497,7 @@ pub fn prepare_from(
                     .collect();
                 hooks.push((layer.name().to_owned(), first, runs));
             }
-            // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
+            // `sync <name>`: a layer not synced keeps its locked exports, so the later layers
             // are rendered with what the lock says.
             let given = match (only, locked) {
                 (Some(n), Some(l)) if n != layer.name() => l.exports.clone(),
@@ -748,27 +758,19 @@ const CACHE: &str = ".tpl3k/cache";
 /// Returns whether conflicts were written. `restore`: a path relative to the project root.
 pub fn sync(
     manifest_path: &Path,
-    dry_run: bool,
     no_input: bool,
     git: Git,
     restore: Option<&str>,
     only: Option<&str>,
 ) -> Result<bool> {
-    let prepared = prepare(manifest_path, git, no_input, restore, only, !dry_run)?;
-    apply_prepared(manifest_path, prepared, dry_run)
+    let prepared = prepare(manifest_path, git, no_input, restore, only, true)?;
+    apply_prepared(manifest_path, prepared)
 }
 
-/// Prints the plan and, unless `dry_run`, applies it: the answers asked, the files, the cache
-/// and the lock. Returns whether conflicts were written.
-pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: bool) -> Result<bool> {
+/// Prints the plan and applies it: the answers asked, the files, the cache and the lock.
+/// Returns whether conflicts were written.
+pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bool> {
     print(&prepared.plan);
-    if dry_run {
-        for run in prepared.before.iter().chain(&prepared.after) {
-            println!("command   {}, {}: {}", run.layer, run.what, run.command);
-        }
-        println!("Dry run: nothing written.");
-        return Ok(false);
-    }
 
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
     if prepared.rendered.iter().any(|(_, asked)| !asked.is_empty()) {
@@ -820,7 +822,9 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
         left.join("\n")
     };
     if plan.has_conflicts() {
-        println!("Open conflicts: fix the files, then run `tpl3k resolve <path>`.");
+        println!(
+            "Open conflicts: fix the files (no markers left, the .tpl3k-new deleted), then run `tpl3k sync`."
+        );
         if !after.is_empty() {
             // A script would read the markers.
             println!("Then run these commands, not run:\n{}", left(0));

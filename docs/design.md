@@ -18,7 +18,7 @@ date. It is an alternative to Copier, for three things:
 - Idempotent: a second sync writes nothing.
 - Never destructive: a file changed locally is not overwritten silently
   (`overwrite` says it); the worst case is a conflict to fix.
-- Predictable: `sync --dry-run` and `diff` show what would be written.
+- Predictable: `diff` shows what would be written and run.
 - Runs on Linux, macOS and Windows (there, without the executable bit: #162).
 
 Not in v1:
@@ -62,8 +62,8 @@ the freedom of a command was preferred.
   `tpl3k sync` runs them again (they must be safe to run twice, as Copier
   asks); after, the files and the lock are written, the commands left are
   listed. With conflicts, the `after` commands wait, listed: they would read
-  the markers. Only the layers being synced (`--layer`) run theirs.
-  `--dry-run` lists the commands; `diff` and `check` never run them.
+  the markers. Only the layers being synced (`sync <name>`) run theirs.
+  `diff` lists the commands; `diff` and `check` never run them.
 - The trusted prefix is matched on the `src` without `git+`; a `src` with a
   `..` or `.` segment, or `%2e`, is never trusted by the list: Git resolves
   them, and could fetch outside the prefix.
@@ -89,7 +89,7 @@ never fail on one. No message before a sync: the plan already shows what it does
   update; here a sync that changes nothing runs none, so that `tpl3k sync`
   stays cheap to run again.
 - In order, layer by layer, after the migrations' `after` commands, with the
-  same shell, trust, dry run, conflict and failure rules; `TPL3K_LAYER` and
+  same shell, trust, diff, conflict and failure rules; `TPL3K_LAYER` and
   `TPL3K_FIRST` in their environment.
 - Trust is checked once the plan says which hooks run: a sync that runs none
   needs none. When migrations run, every hook that may run is checked first
@@ -239,7 +239,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   errors of a layer are shown at once; the questions just asked are asked
   again. A check says what is wrong (`when` true: refused), so that `when`
   means "applies" here too. Only the manifest's answers are checked, not a
-  base rendered again from the lock: after `sync --layer`, it can pair the
+  base rendered again from the lock: after `sync <name>`, it can pair the
   new exports of a layer with the old answers of another.
 - A text that is only `{{ expr }}` (a variable, a `when`) is evaluated
   as an expression and keeps its type: a variable's `false` stays false. Any
@@ -274,21 +274,23 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `\` or `:`, and is not under tpl3k's own `.tpl3k/`; two files rendering to one path, or a file to the folder of
   another, are an error.
 - The executable bit is kept; symlinks are refused.
-- `tpl3k render <src> <dest>` renders a local template without manifest or
-  lock; when any target already exists, it writes nothing.
+- A template is tried with `init` in a scratch folder: `render <src> <dest>`
+  (a rendering without manifest nor lock) was removed by #237, `init` does the
+  same with the screen, and a `sync` then shows the template's changes.
 
 ## Sync
 
 `tpl3k sync` brings the project in line with `.tpl3k/project.toml`. `tpl3k-core` plans
-(pure), the CLI shows the plan (`--dry-run`) or applies it.
+(pure), the CLI shows the plan (`diff`) or applies it.
 
 - `init` and `add` take `--answer <key>=<value>` (`-a`, repeatable) and
   `--answers-file <toml>` (#167), Copier's `--data` and `--data-file` named
   after what they hold, the answers (`--var` would mean `[variables]`,
   `--set` the command `set` then, removed by #210): the new
   layer's answers, written in the manifest before the first sync, read as
-  TOML (`8080` an integer, `true` a boolean), else as text; `--answer` wins over the file. No `--no-input` there:
-  without a terminal nothing is asked already. No `--defaults`: a question
+  TOML (`8080` an integer, `true` a boolean), else as text; `--answer` wins over the file. `--no-input`
+  there too (#237), as on `sync` and `upgrade`: without a terminal nothing is
+  asked already, but one flag everywhere a question can be asked is simpler. No `--defaults`: a question
   with a default is never asked. An answer no question takes is kept, as
   in the manifest.
   `init` takes several templates (#217), the layers in that order, one
@@ -339,7 +341,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `sync` exits with code `2`.
 - Markers never nest (#100): a file that still has them is left as it is
   when a new version conflicts again, and so is its lock entry. The sync
-  after `resolve` merges that version; from a fresh clone it has no base, as
+  after the fix merges that version; from a fresh clone it has no base, as
   the lock's commit has moved on: fix conflicts before the next upgrade. A version that merges cleanly
   around the markers is written. Rejected: refusing the whole sync, as
   `git merge` does (one file would block the others).
@@ -361,13 +363,19 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   sync does not ask again; `--no-input` never asks.
 - `tpl3k status` reads only the lock and the project: each generated file is
   `unchanged`, `changed`, `deleted` or in `conflict`.
-- `tpl3k diff [<path>]` renders and plans like `sync --dry-run`, then shows
-  the unified diff of what would be written or deleted.
-- `tpl3k resolve <path>` closes a conflict once no line is a conflict marker
-  and `<path>.tpl3k-new` is gone; it writes only the lock.
+- `tpl3k diff [<path>]` renders and plans as a sync, then shows the unified
+  diff of what would be written or deleted, and the commands a sync would
+  run. It replaced `sync --dry-run` (#237): one way to preview.
+- A conflict is closed once no line is a conflict marker and
+  `<path>.tpl3k-new` is gone, seen when the lock is read (`status`, `check`,
+  `sync`, which writes the lock). The command `resolve` that closed it was
+  removed (#237): a step that Git needs (`git add`) and tpl3k does not, the
+  fixed file is enough. `check` reports the lock as drift until a sync
+  records it.
 - `tpl3k check` (for CI) never asks; it exits with code `3` when a sync would
   change something (a file or the lock) or a conflict is open.
-- `--format json` for `status` and `check`.
+- `--format json` for `status`, `outdated` and `check`, an option of those
+  three only (#237): global, it was shown in every command's help.
 - Exit codes: `0` success, `1` error, `2` conflicts to fix, `3` drift.
 - Several layers (#70): each is rendered in the manifest's order with its
   own answers, version and lock entry, then the renderings are put
@@ -375,7 +383,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   two layers render is settled by `owner` (#67); a layer removed from the
   manifest goes like a file no longer rendered: its unchanged files
   deleted, the changed ones kept and reported.
-- `sync --layer <name>` still renders every layer, so a collision is found,
+- `sync <name>` (`sync --layer <name>` before #237, named as `upgrade
+  <name>` and `remove <name>` are) still renders every layer, so a collision is found,
   but writes only that layer's files; the other layers' files and lock
   entries stay as they were.
 
@@ -845,6 +854,6 @@ template/src/{% if use_click %}cli.py{% endif %}.j2
   layer adds gets one blank line above its header. `preserve_order` now
   orders the CLI's `--format json` objects as written (`outdated`: `name`,
   `current`, `wanted`, `latest`; `check`: `drift`, `conflicts`), no longer
-  alphabetically: kept, it reads better. Under `sync --layer`, a shared
+  alphabetically: kept, it reads better. Under `sync <name>`, a shared
   deep-merge file is composed from every layer's current rendering: a
   layer's part cannot be taken back out of the composed file.

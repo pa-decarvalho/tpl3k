@@ -23,10 +23,10 @@ version = "^2.2"
 project_name = "my-app"
 ```
 
-Look at the plan, then apply it:
+Look at what it would change, then apply it:
 
 ```console
-$ tpl3k sync --dry-run
+$ tpl3k diff
 $ tpl3k --trust sync
 ```
 
@@ -57,11 +57,12 @@ strategy = "ignore"
 
 ## Sort the conflicts
 
-Fix each file, then `tpl3k resolve <path>`. To keep your version whole:
+Fix each file: once its markers are gone, it is no longer a conflict, and the
+next `tpl3k sync` records it. To keep your version whole:
 
 ```console
 $ git restore pyproject.toml
-$ tpl3k resolve pyproject.toml
+$ tpl3k sync
 ```
 
 For a binary, delete its `.tpl3k-new` instead of the `git restore`.

@@ -1,5 +1,5 @@
 //! The plan of a `sync`: what to write, merge, delete or leave alone, and the new lock.
-//! Pure: the CLI shows it (`--dry-run`) or applies it.
+//! Pure: the CLI shows it (`diff`) or applies it.
 //!
 //! Each generated file compares three states: the base (the template's rendering at the
 //! last sync: its hash in the old lock, its content in the project's cache), the target (the new
@@ -32,7 +32,7 @@ pub struct Inputs<'a> {
     pub bases: &'a BTreeMap<String, Vec<u8>>,
     /// `sync --restore <path>`: write again a file deleted locally.
     pub restore: Option<&'a str>,
-    /// `sync --layer <name>`: only that layer's files; the others' stay as locked.
+    /// `sync <name>`: only that layer's files; the others' stay as locked.
     pub layer: Option<&'a str>,
 }
 
@@ -176,7 +176,7 @@ pub fn plan(
                 .unwrap_or_default();
             for &i in layers {
                 let name = targets[i].layer.name.as_str();
-                // `sync --layer`: the other layers' blocks stay as locked.
+                // `sync <name>`: the other layers' blocks stay as locked.
                 let kept = inputs
                     .layer
                     .filter(|l| *l != name)
@@ -313,7 +313,7 @@ pub fn plan(
             (Some(b), Some(_)) => {
                 let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
                 // Markers never nest, and a block without its own is not merged: the file and its
-                // lock entry are left as they are, so the sync after `resolve` merges this version.
+                // lock entry are left as they are, so the sync after the fix merges this version.
                 if let Some(Action::Conflict {
                     path: p, reason, ..
                 }) = actions.last()
@@ -881,7 +881,7 @@ fn merge_append(
     (action, conflict, kept)
 }
 
-const MARKERS: &str = "a tpl3k block marker is missing or broken: fix it, then tpl3k resolve";
+const MARKERS: &str = "a tpl3k block marker is missing or broken: fix it, then tpl3k sync";
 
 /// A file's line in the new lock.
 #[derive(Default)]
@@ -993,7 +993,7 @@ pub fn status(lock: &Lock, local: &BTreeMap<String, Vec<u8>>) -> Vec<FileStatus>
 }
 
 /// Closes the conflict on `path` once its markers are gone and, for a binary file, once
-/// `<path>.tpl3k-new` is (`new_file_left`).
+/// `<path>.tpl3k-new` is (`new_file_left`): when the lock is read, no command for it.
 pub fn resolve(
     lock: &mut Lock,
     path: &str,
@@ -1026,7 +1026,7 @@ pub fn resolve(
 }
 
 const STILL_OPEN: &str =
-    "still in conflict, left as it is: the template's new changes come after `tpl3k resolve`";
+    "still in conflict, left as it is: the template's new changes come once its markers are gone";
 
 /// `=======` alone is also a Markdown heading underline: the outer markers decide.
 fn has_markers(content: &[u8]) -> bool {
@@ -1232,7 +1232,7 @@ mod tests {
             self.sync_layers(spec, &[("t", t)], rules, restore, None)
         }
 
-        /// Layers of one template, in order; `only`: `sync --layer`.
+        /// Layers of one template, in order; `only`: `sync <name>`.
         fn sync_layers(
             &mut self,
             spec: &TemplateSpec,
@@ -1545,7 +1545,7 @@ mod tests {
         assert_eq!(w.text("new"), format!("mine\n{}", wrap("t", "2\n")));
 
         // A loop's item replaced by another, the new path ignored, another layer synced
-        // (`--layer`) or another layer's file: not a move.
+        // (`sync <name>`) or another layer's file: not a move.
         let s = spec("");
         let looped = spec("[files.\"s/{{ n }}\"]\nfor = \"n in l\"\n");
         let ignored = rules("[files.new]\nstrategy = \"ignore\"\n");
@@ -1902,7 +1902,7 @@ mod tests {
         let names: Vec<_> = w.lock.layers.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, ["base", "py"]);
 
-        // --layer: only that layer's files; the others' stay as locked.
+        // `sync <name>`: only that layer's files; the others' stay as locked.
         let rules_py = rules("[files.shared]\nowner = \"py\"\n");
         let base2 = tree(&[("a", "2\n"), ("shared", "base\n")]);
         let py2 = tree(&[("b", "2\n"), ("shared", "py\n")]);
@@ -2009,7 +2009,7 @@ mod tests {
         let (a1, a2) = (tree(&[("g", "a\n")]), tree(&[("g", "a2\n")]));
         let b1 = tree(&[("g", "b\n")]);
 
-        // A name with a space; `--layer my b` leaves base's block as locked.
+        // A name with a space; `sync "my b"` leaves base's block as locked.
         let mut w = World::default();
         let both = [("base", &a1), ("my b", &b1)];
         w.sync_layers(&s, &both, &r, None, None).unwrap();
@@ -2025,7 +2025,7 @@ mod tests {
         assert!(p.actions.is_empty(), "{:?}", kinds(&p));
 
         // A block of a layer still here deleted: a conflict, even when its template changed;
-        // `resolve` refuses until the block is back.
+        // Not closed until the block is back.
         let only_b = w
             .text("g")
             .lines()

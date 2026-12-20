@@ -131,7 +131,7 @@ pub fn upgrade(
             write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
         }
     }
-    let synced = sync::sync(manifest_path, false, no_input, git, None, name);
+    let synced = sync::sync(manifest_path, no_input, git, None, name);
     // A failed sync puts the manifest back, in line with the lock; not once it changed the
     // project: then `tpl3k sync` finishes.
     let changed = sync::CHANGED.load(std::sync::atomic::Ordering::Relaxed);

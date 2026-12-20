@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use clap::{Args, ColorChoice, CommandFactory, Parser, Subcommand, ValueEnum};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{Layer, ManifestFile};
-use tpl3k_core::{render, resolve};
+use tpl3k_core::resolve;
 
 /// Generate projects from one or more templates and keep them up to date.
 #[derive(Parser)]
@@ -34,9 +34,6 @@ struct Cli {
     /// Let the templates run their commands (migrations, hooks), even if not in trusted_sources
     #[arg(long, global = true)]
     trust: bool,
-    /// Output format of status, outdated and check
-    #[arg(long, global = true, default_value = "text")]
-    format: Format,
     #[command(subcommand)]
     command: Command,
 }
@@ -80,21 +77,20 @@ enum Command {
     Remove { name: String },
     /// Bring the project in line with the manifest
     Sync {
-        /// Show the plan, write nothing
-        #[arg(long)]
-        dry_run: bool,
+        /// Only this layer's files
+        name: Option<String>,
         /// Never ask: a missing answer is an error
         #[arg(long)]
         no_input: bool,
-        /// Only this layer
-        #[arg(long)]
-        layer: Option<String>,
         /// Recreate a generated file deleted locally
         #[arg(long)]
         restore: Option<String>,
     },
     /// List the layers that have a newer version
-    Outdated,
+    Outdated {
+        #[command(flatten)]
+        format: FormatArg,
+    },
     /// Raise the version of a layer (all by default), change its answers in a terminal, then sync
     Upgrade {
         name: Option<String>,
@@ -105,18 +101,27 @@ enum Command {
         #[arg(long)]
         no_input: bool,
     },
-    /// Show what a sync would change
+    /// Show what a sync would change, and the commands it would run
     Diff { path: Option<String> },
-    /// Generated files: owner, changed locally, in conflict
-    Status,
-    /// Mark a conflict as resolved
-    Resolve { path: String },
+    /// Generated files: owner, changed locally, in conflict (until its markers are gone)
+    Status {
+        #[command(flatten)]
+        format: FormatArg,
+    },
     /// Fail on drift or an open conflict (for CI)
-    Check,
-    /// Render a local template, without manifest or lock; never overwrites a file
-    Render { src: PathBuf, dest: PathBuf },
+    Check {
+        #[command(flatten)]
+        format: FormatArg,
+    },
     /// Print the script that completes tpl3k's commands in a shell
     Completions { shell: clap_complete::Shell },
+}
+
+#[derive(Args)]
+struct FormatArg {
+    /// Output format
+    #[arg(long, default_value = "text")]
+    format: Format,
 }
 
 /// The new layer's answers, written in the manifest before the first sync.
@@ -129,6 +134,9 @@ struct AnswerArgs {
     /// Answers from a TOML file, `key = value`; --answer wins over it
     #[arg(long, value_name = "FILE")]
     answers_file: Option<PathBuf>,
+    /// Never ask: a missing answer is an error
+    #[arg(long)]
+    no_input: bool,
 }
 
 impl AnswerArgs {
@@ -273,9 +281,9 @@ fn run(cli: Cli) -> Result<u8> {
                 .iter()
                 .map(|s| expand_source(s))
                 .collect::<Result<Vec<_>>>()?;
-            let answers = answers.answers(&layer_names(&with_layers(&cli.project, &src)?))?;
+            let answers_given = answers.answers(&layer_names(&with_layers(&cli.project, &src)?))?;
             if !src.is_empty() && !no_sync {
-                return init_sync(&cli.project, &src, &answers, git);
+                return init_sync(&cli.project, &src, &answers_given, answers.no_input, git);
             }
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let mut new = ManifestFile::new(None);
@@ -289,12 +297,11 @@ fn run(cli: Cli) -> Result<u8> {
                     next = SYNC;
                 }
             }
-            init_answers(&mut new, &answers);
+            init_answers(&mut new, &answers_given);
             init(manifest, &new)?;
             print!("{next}");
             Ok(0)
         }
-        Command::Render { src, dest } => render(&src, &dest).map(|()| 0),
         Command::Completions { shell } => {
             let mut script = Vec::new();
             clap_complete::generate(shell, &mut Cli::command(), "tpl3k", &mut script);
@@ -302,24 +309,22 @@ fn run(cli: Cli) -> Result<u8> {
             Ok(0)
         }
         Command::Sync {
-            dry_run,
+            name,
             no_input,
-            layer,
             restore,
         } => {
             let restore = restore.as_deref().map(project_path);
-            let (restore, layer) = (restore.as_deref(), layer.as_deref());
-            sync::sync(manifest, dry_run, no_input, git, restore, layer).map(conflicts)
+            let (restore, name) = (restore.as_deref(), name.as_deref());
+            sync::sync(manifest, no_input, git, restore, name).map(conflicts)
         }
-        Command::Status => inspect::status(manifest, cli.format).map(|()| 0),
+        Command::Status { format } => inspect::status(manifest, format.format).map(|()| 0),
         Command::Diff { path } => {
             inspect::diff(manifest, git, path.as_deref().map(project_path).as_deref()).map(|()| 0)
         }
-        Command::Resolve { path } => inspect::resolve(manifest, &project_path(&path)).map(|()| 0),
-        Command::Check => {
-            inspect::check(manifest, git, cli.format).map(|drift| if drift { 3 } else { 0 })
+        Command::Check { format } => {
+            inspect::check(manifest, git, format.format).map(|drift| if drift { 3 } else { 0 })
         }
-        Command::Outdated => upgrade::outdated(manifest, git, cli.format).map(|()| 0),
+        Command::Outdated { format } => upgrade::outdated(manifest, git, format.format).map(|()| 0),
         Command::Upgrade {
             name,
             latest,
@@ -338,6 +343,7 @@ fn run(cli: Cli) -> Result<u8> {
             no_sync,
             answers,
         } => {
+            let no_input = answers.no_input;
             let answers = answers.answers(&[])?;
             let src = relative_to_root(&cli.project, expand_source(&src)?);
             if no_sync {
@@ -353,7 +359,7 @@ fn run(cli: Cli) -> Result<u8> {
                 return Ok(0);
             }
             let mut added = String::new();
-            let written = edit_then_sync(manifest, git, |m| {
+            let written = edit_then_sync(manifest, git, no_input, |m| {
                 m.add_layer(&src, name.as_deref(), version.as_deref())?;
                 set_answers(m, &answers);
                 added = m.manifest().layers.last().expect("added").name().to_owned();
@@ -366,7 +372,7 @@ fn run(cli: Cli) -> Result<u8> {
             }
             Ok(conflicts(written))
         }
-        Command::Remove { name } => edit_then_sync(manifest, git, |m| {
+        Command::Remove { name } => edit_then_sync(manifest, git, false, |m| {
             let index = layer_index(m, &name)?;
             m.remove_layer(index);
             Ok(())
@@ -375,23 +381,13 @@ fn run(cli: Cli) -> Result<u8> {
     }
 }
 
-fn render(src: &Path, dest: &Path) -> Result<()> {
-    let (spec, files) = template::read(src)?;
-    let empty = toml::Table::new();
-    let answers = resolve::resolve_answers(&spec, &empty, &empty, false, template::ask)?;
-    render::check_answers(&spec, &answers, &empty)?;
-    let (tree, _) = render::render(&spec, &files, &answers, &empty)?;
-    template::write(dest, &tree)?;
-    println!("Rendered {} files into {}", tree.len(), dest.display());
-    Ok(())
-}
-
 /// Edits the manifest, writes it, then syncs. A sync that fails before writing anything puts
 /// the manifest back; once files are written, the edited manifest stays, so that
 /// `tpl3k sync` can finish. Returns whether conflicts were written.
 fn edit_then_sync(
     manifest_path: &Path,
     git: git::Git,
+    no_input: bool,
     edit: impl FnOnce(&mut ManifestFile) -> Result<()>,
 ) -> Result<bool> {
     let before = std::fs::read_to_string(manifest_path)
@@ -400,8 +396,8 @@ fn edit_then_sync(
     let mut manifest = ManifestFile::parse(&before)?;
     edit(&mut manifest)?;
     sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
-    match sync::prepare(manifest_path, git, false, None, None, true) {
-        Ok(prepared) => sync::apply_prepared(manifest_path, prepared, false),
+    match sync::prepare(manifest_path, git, no_input, None, None, true) {
+        Ok(prepared) => sync::apply_prepared(manifest_path, prepared),
         // A migration's command ran: the edited manifest stays, for `tpl3k sync`.
         Err(e) if sync::CHANGED.load(std::sync::atomic::Ordering::Relaxed) => Err(e),
         Err(e) => {
@@ -514,7 +510,13 @@ fn manifest_path(project: &Path) -> PathBuf {
 /// `init` from a template, then the first sync. The manifest stays in memory until the
 /// questions are answered: a cancel leaves nothing, and the screen may choose another folder.
 /// Any other error writes the project's folder and manifest, to fix and `tpl3k sync`.
-fn init_sync(project: &Path, src: &[String], answers: &toml::Table, git: git::Git) -> Result<u8> {
+fn init_sync(
+    project: &Path,
+    src: &[String],
+    answers: &toml::Table,
+    no_input: bool,
+    git: git::Git,
+) -> Result<u8> {
     let new = |project: &Path| {
         let mut manifest = with_layers(project, src)?;
         init_answers(&mut manifest, answers);
@@ -543,7 +545,7 @@ fn init_sync(project: &Path, src: &[String], answers: &toml::Table, git: git::Gi
         new(project)?,
         &mut folder,
         git,
-        false,
+        no_input,
         None,
         None,
         true,
@@ -563,7 +565,7 @@ fn init_sync(project: &Path, src: &[String], answers: &toml::Table, git: git::Gi
     let written = match folder {
         None => {
             create(project, &new(project)?)?;
-            sync::apply_prepared(&manifest, prepared, false)
+            sync::apply_prepared(&manifest, prepared)
         }
         // Another folder: its own plan, with the answers of the screen.
         Some(folder) => {
@@ -573,7 +575,7 @@ fn init_sync(project: &Path, src: &[String], answers: &toml::Table, git: git::Gi
                 chosen.set_answer(layer, name, value);
             }
             create(&folder, &chosen)?;
-            sync::sync(&manifest, false, true, git, None, None)
+            sync::sync(&manifest, true, git, None, None)
         }
     }
     .map_err(was_created(&manifest))?;

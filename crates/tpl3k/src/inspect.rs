@@ -1,5 +1,4 @@
-//! `status`, `diff`, `resolve` and `check`: they read the project; only `resolve` writes,
-//! and only the lock.
+//! `status`, `diff` and `check`: they read the project, they write nothing.
 
 use std::path::Path;
 
@@ -8,7 +7,7 @@ use tpl3k_core::plan::{self, Action, State};
 
 use crate::Format;
 use crate::git::Git;
-use crate::sync::{self, prepare, read_local, read_lock, write_atomic};
+use crate::sync::{self, prepare, read_local, read_lock};
 
 pub fn status(manifest: &Path, format: Format) -> Result<()> {
     let root = sync::root(manifest);
@@ -31,7 +30,8 @@ pub fn status(manifest: &Path, format: Format) -> Result<()> {
     Ok(())
 }
 
-/// The unified diff of what a sync would write or delete, for `path` or every file.
+/// The unified diff of what a sync would write or delete, for `path` or every file; then the
+/// commands it would run (migrations, hooks).
 pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
     let prepared = prepare(manifest, git, true, None, None, false)?;
     let empty = Vec::new();
@@ -85,22 +85,11 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
             _ => println!("Binary files a/{from} and b/{p} differ"),
         }
     }
-    Ok(())
-}
-
-pub fn resolve(manifest: &Path, path: &str) -> Result<()> {
-    let root = sync::root(manifest);
-    let (_, mut lock) = read_lock(&root)?;
-    let local = read_local(&root, [path.to_owned()])?;
-    let new_file_left = root.join(format!("{path}.tpl3k-new")).exists();
-    plan::resolve(
-        &mut lock,
-        path,
-        local.get(path).map(Vec::as_slice),
-        new_file_left,
-    )?;
-    write_atomic(&root.join(sync::LOCK), lock.to_string().as_bytes(), false)?;
-    println!("Resolved {path}.");
+    if path.is_none() {
+        for run in prepared.before.iter().chain(&prepared.after) {
+            println!("command   {}, {}: {}", run.layer, run.what, run.command);
+        }
+    }
     Ok(())
 }
 

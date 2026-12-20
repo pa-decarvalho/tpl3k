@@ -250,8 +250,8 @@ project's manifest read it as `layers.<name>.<key>`, in files, paths,
 `[variables]` and `when`. Reading a layer that is not before this one is an
 error, before anything is written. `layers` is reserved: no question or
 variable takes that name. A layer name with a `-` is read with
-brackets: `layers["python-template"].package_name`. `tpl3k render` renders
-one template alone: a template that reads `layers` is tried in a project.
+brackets: `layers["python-template"].package_name`. A template that reads
+`layers` is tried in a project that has the layers before it.
 A full example: [Several templates](several-templates.md).
 
 ## Files
@@ -284,9 +284,8 @@ A full example: [Several templates](several-templates.md).
   git ls-files -s template/scripts/start.sh   # 100755 …
   ```
 
-  A local folder template read on Windows gives no executable file, and
-  `tpl3k render` takes only a folder: test the bit in a project that reads
-  the template from Git, at your branch (else the last tag, without your
+  A local folder template read on Windows gives no executable file: test the
+  bit in a project that reads the template from Git, at your branch (else the last tag, without your
   commit):
 
   ```toml
@@ -389,13 +388,14 @@ that still has `[computed]` is refused, with the new name.
 
 ## Try it
 
-Without a project, render it once into an empty folder:
+Generate a project from it in a scratch folder, its questions in the screen:
 
 ```console
-$ tpl3k render ./my-template /tmp/out
+$ tpl3k init ./my-template --project /tmp/out
 ```
 
-`render` never overwrites a file: when any target exists, it writes nothing.
+Change the template, then `tpl3k sync --project /tmp/out` shows the change
+as a project would get it.
 
 ## Release it
 
@@ -458,7 +458,7 @@ after = ["uv run scripts/migrate_config.py"]                # after
 - With conflicts, the `after` commands do not run (they would read the
   markers): tpl3k lists them, to run once the conflicts are resolved.
 - A command that renders to nothing, as a false `{% if %}`, does not run.
-- `sync --dry-run` lists them; `diff` and `check` run nothing.
+- `diff` lists them; `diff` and `check` run nothing.
 
 They run only for a source the user trusts: see [Trust](#trust).
 
@@ -488,7 +488,7 @@ when = "{{ use_uv }}"  # optional, rendered with the answers
   sync).
 - A hook that fails stops the sync: the files and the lock are written, and
   tpl3k lists the commands left to run by hand. With conflicts, none runs:
-  tpl3k lists them. `sync --dry-run` lists them; `diff` and `check` run none.
+  tpl3k lists them. `diff` lists them; `diff` and `check` run none.
 
 A `tpl3k` older than hooks refuses the template with "unknown field
 `hooks`": set `min_tool_version` to the release you write it with.
