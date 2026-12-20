@@ -174,6 +174,8 @@ pub struct Question {
 pub enum QuestionType {
     String,
     Int,
+    /// A decimal number (#199): a whole number is taken too.
+    Float,
     Bool,
     Choice,
     Multichoice,
@@ -428,7 +430,7 @@ impl TemplateSpec {
                 crate::render::check_syntax(when).map_err(|e| question(name, &e))?;
             }
             if let Some(default) = &q.default {
-                crate::resolve::check(name, q, default)
+                crate::resolve::check(name, q, &crate::resolve::normalize(q, default.clone()))
                     .map_err(|e| question(name, &format!("its default: {e}")))?;
             }
         }

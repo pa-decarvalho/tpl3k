@@ -144,7 +144,7 @@ pub fn resolve_answers(
         {
             // The default was checked when the template loaded.
             if let Some(default) = &q.default {
-                resolved.insert(name.clone(), default.clone());
+                resolved.insert(name.clone(), normalize(q, default.clone()));
             }
             continue;
         }
@@ -155,10 +155,25 @@ pub fn resolve_answers(
                 .or_else(|| default.clone())
                 .ok_or_else(|| Error::MissingAnswer(name.clone()))?,
         };
+        let value = normalize(q, value);
         check(name, q, &value)?;
         resolved.insert(name.clone(), value);
     }
     Ok(resolved)
+}
+
+/// An answer as its question takes it: a `float`'s whole number, or its number as text (an
+/// `--answer` keeps `0.5` as written), is a float.
+pub fn normalize(q: &Question, value: toml::Value) -> toml::Value {
+    match (q.kind, &value) {
+        // ponytail: a whole number past 2^53 loses its last digits; no template asks for one.
+        #[allow(clippy::cast_precision_loss)]
+        (QuestionType::Float, toml::Value::Integer(n)) => toml::Value::Float(*n as f64),
+        (QuestionType::Float, toml::Value::String(s)) => {
+            s.trim().parse().map_or(value, toml::Value::Float)
+        }
+        _ => value,
+    }
 }
 
 pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error> {
@@ -171,6 +186,8 @@ pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error>
     let ok = match q.kind {
         QuestionType::String => value.is_str(),
         QuestionType::Int => value.is_integer(),
+        // No `nan` nor `inf`: TOML has them, no template wants them.
+        QuestionType::Float => value.as_float().is_some_and(f64::is_finite),
         QuestionType::Bool => value.is_bool(),
         QuestionType::Choice => q.choices.contains(value),
         QuestionType::Multichoice => value
@@ -315,6 +332,35 @@ default = ["a"]
             let r = resolve_answers(&spec, &table(bad), &table(""), false, none);
             assert!(matches!(r, Err(Error::InvalidAnswer { .. })), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_float_takes_a_whole_number_and_its_text() {
+        let spec = "[template]\nname = \"t\"\n[questions.ratio]\ntype = \"float\"\ndefault = 1\n";
+        let spec = TemplateSpec::parse(spec).unwrap();
+        let none = |_: &str, _: &Question| None;
+        let ratio = |answers: &str| {
+            resolve_answers(&spec, &table(answers), &table(""), false, none)
+                .map(|r| r["ratio"].clone())
+        };
+        assert_eq!(ratio("").unwrap(), toml::Value::Float(1.0));
+        assert_eq!(ratio("ratio = 0.5").unwrap(), toml::Value::Float(0.5));
+        assert_eq!(ratio("ratio = 2").unwrap(), toml::Value::Float(2.0));
+        // An `--answer` keeps `0.25` as written.
+        assert_eq!(ratio("ratio = \"0.25\"").unwrap(), toml::Value::Float(0.25));
+        for bad in [
+            "ratio = nan",
+            "ratio = inf",
+            "ratio = \"half\"",
+            "ratio = true",
+        ] {
+            assert!(
+                matches!(ratio(bad), Err(Error::InvalidAnswer { .. })),
+                "{bad}"
+            );
+        }
+        let bad = "[template]\nname = \"t\"\n[questions.r]\ntype = \"float\"\ndefault = \"x\"\n";
+        assert!(TemplateSpec::parse(bad).is_err());
     }
 
     #[test]

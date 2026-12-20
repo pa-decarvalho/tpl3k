@@ -229,6 +229,14 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
             }
             answered(name, prompt.prompt())?.into()
         }
+        QuestionType::Float => {
+            let mut prompt = CustomType::<f64>::new(name).with_help_message(help);
+            let default = default.map(|d| tpl3k_core::resolve::normalize(q, d.clone()));
+            if let Some(n) = default.as_ref().and_then(toml::Value::as_float) {
+                prompt = prompt.with_default(n);
+            }
+            answered(name, prompt.prompt())?.into()
+        }
         QuestionType::Bool => {
             let mut prompt = Confirm::new(name).with_help_message(help);
             if let Some(b) = default.and_then(toml::Value::as_bool) {

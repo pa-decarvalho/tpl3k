@@ -719,8 +719,12 @@ A template is described by `.tpl3k/template.toml`, not YAML.
   collision) puts the manifest back; one stopped while writing, or at a
   prompt, leaves the edited manifest, and `tpl3k sync` finishes it. `remove` deletes the unchanged files through the sync.
   `--answer`'s value is read as TOML (`true`, `3`, `["a"]`), else as text; a float
-  stays text, since no question takes one and `3.13` is a choice. No
-  `--no-sync` until someone asks.
+  stays text, since `3.13` is mostly a choice. A `float` question (#199)
+  takes it: a `float`'s answer that is a whole number, or a number as text,
+  is made a float when it is resolved (`resolve::normalize`), so `1` and
+  `"0.5"` work as Copier's would; `nan` and `inf`, which TOML allows, are
+  refused. The manifest keeps the answer as written (`ratio = "0.5"` from
+  `--answer`). No `--no-sync` until someone asks.
 
 ### Two layers on one file: the project names its owner (#67)
 
