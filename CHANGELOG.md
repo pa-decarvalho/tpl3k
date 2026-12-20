@@ -1,3 +1,37 @@
+# [0.16.0](https://github.com/pa-decarvalho/tpl3k/compare/0.15.0...0.16.0) - 2026-12-20
+
+### 🚀 Features
+
+- tables with fields and lists of tables (#234) [_(c8b4e8c7)_](https://github.com/pa-decarvalho/tpl3k/commit/c8b4e8c700c78fc88685178cc811eb63ef497f12)
+
+- a float question type (#231) [_(72d3f725)_](https://github.com/pa-decarvalho/tpl3k/commit/72d3f7259193bd08373f8571003a0e0d97ea1f6a)
+
+- simpler keys in the questions' screen (#230) [_(8bcbaa59)_](https://github.com/pa-decarvalho/tpl3k/commit/8bcbaa5926ef76a5d7af5d5c37112965384b889e)
+
+- the questions' screen in every terminal, with themes (#228) [_(ad434a23)_](https://github.com/pa-decarvalho/tpl3k/commit/ad434a23fc43d3bef7a0d7778e4ce234ba4a847e)
+
+- the template's information beside the questions (#224) [_(c0b23687)_](https://github.com/pa-decarvalho/tpl3k/commit/c0b236870a0c3ec1961c8f6253564eace3efae29)
+
+- a templator3000 logo in the questions' screen (#221) [_(1de12ff4)_](https://github.com/pa-decarvalho/tpl3k/commit/1de12ff481562f0d72561bfa09aab36e945d3667)
+
+- several templates at init (#218) [_(42f440a7)_](https://github.com/pa-decarvalho/tpl3k/commit/42f440a772120de74d0cb7b523c2780571a73f93)
+
+- real text editing in the questions' screen (#215) [_(5d116191)_](https://github.com/pa-decarvalho/tpl3k/commit/5d116191d6bdfd896255318616288f63d18eb4d2)
+
+- change the answers in upgrade's screen, remove set (#211) [_(b3d7b64b)_](https://github.com/pa-decarvalho/tpl3k/commit/b3d7b64b9079485c88832eddf21deae70b8e23db)
+
+- the new questions of an update in the questions' screen (#209) [_(b719d713)_](https://github.com/pa-decarvalho/tpl3k/commit/b719d7138f0bd232d2cdc7a24ee418da1b9effff)
+
+- all the new layers in one questions' screen (#207) [_(62939bc9)_](https://github.com/pa-decarvalho/tpl3k/commit/62939bc9616cb151d6233e236995622115eddcef)
+
+- the project folder in the questions' screen, nothing created before Generate (#205) [_(70cf5562)_](https://github.com/pa-decarvalho/tpl3k/commit/70cf55628543817b54e53f0589e9ce615d4aac6a)
+
+- the questions of a new layer in one screen (#202) [_(67e2c93a)_](https://github.com/pa-decarvalho/tpl3k/commit/67e2c93a033bb9ee5a7fc09f8d79f7c2234b5b52)
+
+### 🐛 Bug Fixes
+
+- an answer put back to its default in upgrade's screen leaves the manifest (#213) [_(48dcf42f)_](https://github.com/pa-decarvalho/tpl3k/commit/48dcf42f8ce6dedd7c197d81a400f78ba05084c3)
+
 # [0.15.0](https://github.com/pa-decarvalho/tpl3k/compare/0.14.0...0.15.0) - 2026-12-18
 
 ### 🚀 Features
