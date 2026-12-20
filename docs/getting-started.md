@@ -52,10 +52,11 @@ and generates them together:
 | Esc | asks, a second Esc quits: the answers are lost |
 | Ctrl-C | quits at once |
 
-In a popup, Enter confirms and Esc cancels, leaving the answer as it was. A
-text of several lines takes a new line with Alt-Enter (or Shift-Enter, where
-the terminal tells it from Enter). A list: Alt-↑ ↓ moves an item, `a` adds
-one, `d` deletes one, Tab keeps the list.
+In a popup, Enter confirms and Esc cancels, leaving the answer as it was
+(a list changed asks for a second Esc). A text of several lines takes a new
+line with Ctrl-J, in every terminal, or Alt-Enter or Shift-Enter where the
+terminal passes them on. A list: Alt-↑ ↓ moves an item, `a` adds one, `d`
+deletes one, Tab keeps the list.
 
 In a text, the cursor moves (← →, Home, End, ↑ ↓ between lines, Ctrl-← → by
 word), Delete and Backspace erase, Ctrl-U undoes and Ctrl-R redoes, and a paste arrives in one

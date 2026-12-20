@@ -266,7 +266,10 @@ fn keys(form: &Form, tabs: bool) -> Line<'static> {
     let field = &form.fields[form.current()];
     let multi = field.q.kind == QuestionType::Multichoice;
     if form.quitting {
-        let line = " Esc again to quit, your answers lost; any other key to stay";
+        let line = match form.mode {
+            Mode::Browse => " Esc again to quit, your answers lost; any other key to stay",
+            _ => " Esc again to drop the list's changes; any other key to stay",
+        };
         return Line::styled(line, fg(RED).add_modifier(Modifier::BOLD));
     }
     let table = [("↑↓", "move"), ("Enter", "edit"), ("r", "reset")];
@@ -280,17 +283,22 @@ fn keys(form: &Form, tabs: bool) -> Line<'static> {
     };
     let pairs: &[(&str, &str)] = match (&form.mode, form.focus) {
         (Mode::Browse, Focus::Table) => &browse,
+        (Mode::Browse, _) if tabs => &[
+            ("←→", "button"),
+            ("Enter", "press"),
+            ("↑", "questions"),
+            ("Tab", "layer"),
+            ("Esc", "quit"),
+        ],
         (Mode::Browse, _) => &[
             ("←→", "button"),
             ("Enter", "press"),
             ("↑", "questions"),
             ("Esc", "quit"),
         ],
-        (Mode::Edit { .. }, _) if field.q.multiline => &[
-            ("Enter", "done"),
-            ("Alt-Enter", "new line"),
-            ("Esc", "cancel"),
-        ],
+        (Mode::Edit { .. }, _) if field.q.multiline => {
+            &[("Enter", "done"), ("Ctrl-J", "new line"), ("Esc", "cancel")]
+        }
         (Mode::Edit { .. }, _) => &[("Enter", "done"), ("Esc", "cancel")],
         (Mode::Pick(_), _) if multi => &[
             ("↑↓", "move"),

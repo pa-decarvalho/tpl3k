@@ -416,12 +416,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   part of #200), the same on Linux, macOS and Windows: a table of every
   question with its default, its answer and whether it was seen; popups to
   type a text (`validate` checked before it closes), pick one or several
-  choices, and type a list item by item; Cancel and Generate buttons, by Tab
-  or a click (the mouse is captured: selecting text needs Shift in most
-  terminals); Ctrl-S generates, Esc cancels. Every layer generated for the
-  first time is in the same screen, one tab each (#206): `sync::prepare`
-  reads every template first, then renders the layers in order; `[`, `]` or
-  a click switch tabs, the layers already generated are dimmed. Generate
+  choices, and type a list item by item; Cancel and Generate buttons, by ↓
+  past the last row or a click (the mouse is captured: selecting text needs
+  Shift in most terminals); Ctrl-S generates, Esc twice quits (#222). Every
+  layer generated for the first time is in the same screen, one tab each
+  (#206): `sync::prepare` reads every template first, then renders the
+  layers in order; Tab, Shift-Tab, `[`, `]` or a click switch tabs, the layers already generated are dimmed. Generate
   checks every tab first; a `[[checks]]` refusal (which may use an earlier
   layer's exports) reopens the screen on that layer's tab, every answer
   typed kept, and an inquire prompt of another layer is not asked again.
@@ -465,8 +465,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   stops neither a sync that asks nothing nor a trust check.
   The keys (#222), the same everywhere: Esc never quits in one press (a
   second one does, any other key stays; Ctrl-C quits at once), in a popup it
-  cancels; Enter confirms, Alt-Enter or Shift-Enter (kitty's keyboard
-  protocol, where the terminal has it) breaks a text's line; Tab and
+  cancels (a list changed: after a second Esc, so that a stray one loses no
+  item); Enter confirms, Ctrl-J (every terminal sends it), Alt-Enter or
+  Shift-Enter (kitty's keyboard protocol, where the terminal has it) breaks a
+  text's line; Tab and
   Shift-Tab change the layer (`[` `]` kept), the buttons are ↓ past the last
   row; Alt-↑↓ moves a list's item (`J` `K` kept, not shown), Tab keeps the
   list (Enter edits an item there). `j` `k` stay as ↓ ↑, not shown. The key

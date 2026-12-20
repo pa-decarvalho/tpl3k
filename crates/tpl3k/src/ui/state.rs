@@ -46,11 +46,14 @@ pub fn typed_text(editor: &TextArea) -> String {
     editor.lines().join("\n")
 }
 
-/// A key in a text: Ctrl-M and Ctrl-J are Enter (a terminal may send its Enter as one).
+/// A key in a text: Ctrl-M is Enter; Ctrl-J a new line, the one every terminal sends (Alt-Enter
+/// and Shift-Enter do not reach some, macOS's Terminal by default).
+// ponytail: a terminal that sent its Enter as Ctrl-J would break a line instead of ending it.
 fn in_text(key: KeyEvent) -> KeyEvent {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     match key.code {
-        KeyCode::Char('m' | 'j') if ctrl => KeyEvent::from(KeyCode::Enter),
+        KeyCode::Char('m') if ctrl => KeyEvent::from(KeyCode::Enter),
+        KeyCode::Char('j') if ctrl => KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT),
         _ => key,
     }
 }
@@ -121,7 +124,10 @@ impl<'a> Screen<'a> {
         let at = Position::new(event.column, event.row);
         let click = event.kind == MouseEventKind::Down(MouseButton::Left);
         match self.tabs.iter().position(|tab| tab.contains(at)) {
-            Some(tab) if click && matches!(self.form().mode, Mode::Browse) => self.tab = tab,
+            Some(tab) if click && matches!(self.form().mode, Mode::Browse) => {
+                self.form().quitting = false;
+                self.tab = tab;
+            }
             _ => {
                 let outcome = self.form().mouse(event);
                 return self.generate(outcome);
@@ -326,7 +332,7 @@ impl<'a> Form<'a> {
             // A Ctrl key does nothing in a popup, but in a text (word moves, undo).
             _ if ctrl && !typing => Outcome::Open,
             _ => {
-                self.popup(key);
+                self.popup(key, quitting);
                 Outcome::Open
             }
         };
@@ -466,7 +472,8 @@ impl<'a> Form<'a> {
     }
 
     /// A key in the open popup.
-    fn popup(&mut self, key: KeyEvent) {
+    /// `quitting`: Esc was the key before.
+    fn popup(&mut self, key: KeyEvent, quitting: bool) {
         let key = in_text(key);
         let code = key.code;
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -587,8 +594,18 @@ impl<'a> Form<'a> {
                     f.value = toml::Value::Array(items.drain(..).map(Into::into).collect());
                     self.mode = Mode::Browse;
                 }
-                // The list as it was.
-                (None, KeyCode::Esc) => self.mode = Mode::Browse,
+                // The list as it was; changed, a second Esc (an item typed is not lost by one key).
+                (None, KeyCode::Esc) => {
+                    let before = self
+                        .before
+                        .as_array()
+                        .map(|a| a.iter().map(plain).collect());
+                    if quitting || before.as_ref() == Some(items) {
+                        self.mode = Mode::Browse;
+                    } else {
+                        self.quitting = true;
+                    }
+                }
                 (None, _) => {}
             },
         }
@@ -869,12 +886,18 @@ default = {}
         let items = toml::Value::Array(vec!["api, v2".into(), "shop".into()]);
         assert_eq!(form.answers().get("keywords"), Some(&items));
         assert!(matches!(form.mode, Mode::Browse));
-        // Esc leaves the list as it was; J, as Alt-↓, moves an item down.
+        // Esc leaves the list as it was, a changed one after a second Esc; J, as Alt-↓, moves an
+        // item down.
         press(
             &mut form,
             &[KeyCode::Enter, KeyCode::Char('d'), KeyCode::Esc],
         );
+        assert!(form.quitting && matches!(form.mode, Mode::List { .. }));
+        press(&mut form, &[KeyCode::Esc]);
+        assert!(matches!(form.mode, Mode::Browse));
         assert_eq!(form.answers().get("keywords"), Some(&items));
+        press(&mut form, &[KeyCode::Enter, KeyCode::Esc]);
+        assert!(matches!(form.mode, Mode::Browse));
         press(
             &mut form,
             &[KeyCode::Enter, KeyCode::Char('J'), KeyCode::Tab],
@@ -896,15 +919,18 @@ default = {}
         form.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
         press(&mut form, &[KeyCode::Char('c')]);
         form.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
-        press(&mut form, &[KeyCode::Char('d'), KeyCode::Enter]);
+        press(&mut form, &[KeyCode::Char('d')]);
+        // Ctrl-J too, which every terminal sends.
+        form.key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL));
+        press(&mut form, &[KeyCode::Char('e'), KeyCode::Enter]);
         assert!(matches!(form.mode, Mode::Browse));
-        assert_eq!(form.answers().get("notes"), Some(&"ab\nc\nd".into()));
+        assert_eq!(form.answers().get("notes"), Some(&"ab\nc\nd\ne".into()));
         // Esc drops what was typed.
         press(
             &mut form,
             &[KeyCode::Enter, KeyCode::Char('x'), KeyCode::Esc],
         );
-        assert_eq!(form.answers().get("notes"), Some(&"ab\nc\nd".into()));
+        assert_eq!(form.answers().get("notes"), Some(&"ab\nc\nd\ne".into()));
         // Ticks undone by Esc, kept by Enter.
         row(&mut form, "rules");
         press(
