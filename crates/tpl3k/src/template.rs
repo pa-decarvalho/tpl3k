@@ -222,11 +222,20 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
         QuestionType::Table if !q.fields.is_empty() => fields()?,
         // The items one by one, until no other is wanted.
         QuestionType::List if !q.fields.is_empty() => {
-            let mut items = Vec::new();
+            // The default's items kept, more added; Esc stops adding, as no.
+            let mut items = default
+                .and_then(toml::Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             loop {
                 let message = format!("{name}: add item {}?", items.len() + 1);
-                let more = Confirm::new(&message).with_default(items.is_empty());
-                if !answered(name, more.prompt())? {
+                let more = Confirm::new(&message)
+                    .with_default(items.is_empty())
+                    .prompt();
+                if matches!(more, Err(inquire::InquireError::OperationCanceled)) {
+                    break;
+                }
+                if !answered(name, more)? {
                     break;
                 }
                 items.push(fields()?);

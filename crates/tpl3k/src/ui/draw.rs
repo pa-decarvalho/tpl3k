@@ -315,7 +315,9 @@ fn keys(form: &Form, tabs: bool, inner: bool) -> Line<'static> {
             },
             _,
         ) => &[("Enter", "next item"), ("Esc", "stop typing")],
-        (Mode::List { .. } | Mode::Items { .. } | Mode::Table(_), _) => &[
+        // Its own form's keys, above.
+        (Mode::Table(_), _) => &[],
+        (Mode::List { .. } | Mode::Items { .. }, _) => &[
             ("↑↓", "move"),
             ("Enter", "edit"),
             ("a", "add"),

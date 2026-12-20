@@ -299,14 +299,31 @@ impl<'a> Form<'a> {
             if let Err(why) = check(f, self.is_folder(i), &f.value) {
                 self.table.select(Some(row));
                 self.focus = Focus::Table;
-                if matches!(
-                    f.q.kind,
-                    QuestionType::String | QuestionType::Int | QuestionType::Float
-                ) {
-                    self.mode = Mode::Edit {
-                        text: editor(&plain(&f.value)),
-                        error: Some(why),
-                    };
+                let (q, value) = (f.q, f.value.clone());
+                self.before = value.clone();
+                match q.kind {
+                    QuestionType::String | QuestionType::Int | QuestionType::Float => {
+                        self.mode = Mode::Edit {
+                            text: editor(&plain(&value)),
+                            error: Some(why),
+                        };
+                    }
+                    // Its fields open, the refused one with why.
+                    QuestionType::Table if !q.fields.is_empty() => {
+                        let mut form = Form::fields(q, Some(&value));
+                        form.generate();
+                        self.mode = Mode::Table(form);
+                    }
+                    QuestionType::List if !q.fields.is_empty() => {
+                        let items = value.as_array().cloned().unwrap_or_default();
+                        let mut refused = items.iter().enumerate().filter_map(|(at, item)| {
+                            let mut form = Form::fields(q, Some(item));
+                            (form.generate() == Outcome::Open).then_some((at, form))
+                        });
+                        let (at, open) = refused.next().map_or((0, None), |(at, f)| (at, Some(f)));
+                        self.mode = Mode::Items { items, at, open };
+                    }
+                    _ => {}
                 }
                 return Outcome::Open;
             }
@@ -380,6 +397,26 @@ impl<'a> Form<'a> {
     }
 
     pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
+        // A table's form: its rows, and its buttons as Tab and Esc.
+        if let Mode::Table(form)
+        | Mode::Items {
+            open: Some(form), ..
+        } = &mut self.mode
+        {
+            let at = Position::new(event.column, event.row);
+            let click = event.kind == MouseEventKind::Down(MouseButton::Left);
+            let browse = matches!(form.mode, Mode::Browse);
+            let code = match () {
+                () if click && browse && form.hits.generate.contains(at) => KeyCode::Tab,
+                () if click && browse && form.hits.cancel.contains(at) => KeyCode::Esc,
+                // Its buttons are taken above: a row or a scroll.
+                () => {
+                    form.mouse(event);
+                    return Outcome::Open;
+                }
+            };
+            return self.key(KeyEvent::from(code));
+        }
         if !matches!(self.mode, Mode::Browse) {
             return Outcome::Open;
         }
@@ -1007,6 +1044,14 @@ validate = "^[a-z]+$"
             .collect();
         assert_eq!(names, ["db", "web"]);
         assert_eq!(form.generate(), Outcome::Generate);
+        // A refused item: Generate opens it, its field with why.
+        let bad = toml::Value::Array(vec![
+            "name = \"Bad\"".parse::<toml::Table>().unwrap().into(),
+        ]);
+        form.fields[1].value = bad;
+        assert_eq!(form.generate(), Outcome::Open);
+        assert!(matches!(&form.mode, Mode::Items { open: Some(item), .. }
+            if matches!(&item.mode, Mode::Edit { error: Some(_), .. })));
     }
 
     #[test]
