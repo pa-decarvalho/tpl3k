@@ -54,6 +54,8 @@ $ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --p
 $ cd my-app
 ```
 
+<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/init.gif" alt="tpl3k init of two templates: the questions' screen, a tab each, then the files written">
+
 `--trust`: this template runs commands, `git init` after the first sync and
 a migration at some upgrades. tpl3k runs a template's commands only when you
 trust it: `--trust` for one command, or its source in `trusted_sources` of
@@ -80,6 +82,8 @@ $ tpl3k outdated     # which templates have a newer version
 $ tpl3k --trust upgrade   # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
+
+<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/upgrade.gif" alt="tpl3k upgrade of a layer from 1.0.0 to 1.1.0: its new question in the screen, then its migration">
 
 A file changed on both sides is merged; overlapping changes are written
 between `<<<<<<< local` and `>>>>>>> template`; a binary file keeps yours,

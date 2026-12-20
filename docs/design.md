@@ -622,6 +622,11 @@ The work is in #11.
   deploys it to GitHub Pages on each tag, after the
   registries, so it shows the released version. The `github-pages`
   environment allows the `*.*.*` tags (by default, only the default branch).
+- The GIFs of `tpl3k` at work (#225), in the README and the docs: made by
+  VHS from scripts, `docs/assets/*.tape`, with `mise run vhs:demo` (the
+  tpl3k of the checkout), so a new screen is one command from new GIFs.
+  ttyd, which VHS needs, has no macOS build in mise: Homebrew there. Not a
+  workflow that remakes them at each release: it would need write rights.
 - Later, only when someone asks (#31): a Homebrew tap, an aqua registry
   entry, install scripts, npm, winget, scoop, conda-forge, Docker.
 

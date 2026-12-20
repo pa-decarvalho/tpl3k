@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="The GIFs of docs/assets from their .tape scripts, with the tpl3k of this checkout"
+#MISE tools={vhs="2.0.1", ffmpeg="9.1"}
+set -euo pipefail
+# ttyd has no macOS build in mise.
+command -v ttyd >/dev/null || {
+	echo "ttyd is needed: brew install ttyd (macOS), mise use ttyd (Linux)" >&2
+	exit 1
+}
+cargo build --release -p tpl3k
+export PATH="$PWD/target/release:$PATH"
+for tape in docs/assets/*.tape; do
+	vhs "$tape"
+done
