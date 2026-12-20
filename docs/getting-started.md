@@ -192,7 +192,7 @@ $ tpl3k status       # each generated file: unchanged, changed, deleted or in co
 
 ![tpl3k upgrade of a project: each layer in its tab, the CI one from 1.0.0 to 1.1.0 with its new question, then its migration](assets/upgrade.gif)
 
-`tpl3k diff` shows what a sync would write, `tpl3k sync --dry-run` the plan;
+`tpl3k diff` shows what a sync would write, and the commands it would run;
 `tpl3k upgrade --latest` goes past the range, to the newest release.
 A release whose [migrations](templates.md#migrations) or
 [hooks](templates.md#hooks) run commands needs `--trust` here too, unless
@@ -228,12 +228,9 @@ last time (the base, from the lock), what it generates now, and your file.
 ## Resolve a conflict
 
 `sync` and `upgrade` exit with code `2` when they wrote a conflict. Fix the
-file (keep what you want, remove the markers; for a binary, delete the
-`.tpl3k-new`), then:
-
-```console
-$ tpl3k resolve <path>
-```
+file: keep what you want, remove the markers; for a binary, delete the
+`.tpl3k-new`. That is all: `tpl3k status` no longer shows it in conflict, and
+the next `tpl3k sync` records it in the lock (commit it).
 
 ## Check it in CI
 

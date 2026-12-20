@@ -45,6 +45,8 @@ pub struct Prepared {
     pub after: Vec<Run>,
     /// The templates' messages, printed at the end.
     messages: Vec<String>,
+    /// The conflicts fixed by hand since the last sync, closed (`close_fixed`).
+    pub resolved: Vec<String>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -161,6 +163,30 @@ pub fn read_lock(root: &Path) -> Result<(Option<String>, Lock)> {
     Ok((text, lock))
 }
 
+/// Closes each conflict fixed by hand (no markers left, no `.tpl3k-new`): no `resolve` step
+/// (#237). Returns those closed, and why each other one stays open.
+pub fn close_fixed(
+    root: &Path,
+    lock: &mut Lock,
+) -> Result<(Vec<String>, BTreeMap<String, String>)> {
+    let open = lock.files.iter().filter(|(_, f)| f.conflict);
+    let open: Vec<String> = open.map(|(path, _)| path.clone()).collect();
+    let local = read_local(root, open.iter().cloned())?;
+    let (mut closed, mut why) = (Vec::new(), BTreeMap::new());
+    for path in open {
+        let left = root.join(format!("{path}.tpl3k-new")).exists();
+        let content = local.get(&path).map(Vec::as_slice);
+        match tpl3k_core::plan::resolve(lock, &path, content, left) {
+            Ok(()) => closed.push(path),
+            Err(tpl3k_core::Error::CannotResolve { reason, .. }) => {
+                why.insert(path, reason.to_owned());
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok((closed, why))
+}
+
 /// The project's files among `paths`, those that exist.
 pub fn read_local(
     root: &Path,
@@ -181,7 +207,7 @@ pub fn read_local(
 
 /// Renders the manifest's layers and plans against the lock and the project. Writes nothing
 /// in the project, but for the migrations' `before` commands when `run`; a Git layer may fetch
-/// into `.tpl3k/git/`. `only`: `sync --layer`.
+/// into `.tpl3k/git/`. `only`: `sync <name>`.
 pub fn prepare(
     manifest_path: &Path,
     git: Git,
@@ -223,6 +249,7 @@ pub fn prepare_from(
     let new_project = !manifest_path.exists();
     let root = root(manifest_path);
     let (old_text, mut old) = read_lock(&root)?;
+    let (resolved, _) = close_fixed(&root, &mut old)?;
 
     let layers = &manifest.manifest().layers;
     if let Some(name) = only
@@ -275,7 +302,7 @@ pub fn prepare_from(
             locked.is_none_or(|l| l.src != layer.src)
         })
         .collect();
-    // `sync --layer`: the other layers stay as locked, their commands wait.
+    // `sync <name>`: the other layers stay as locked, their commands wait.
     let synced = |layer: &Layer| only.is_none_or(|n| n == layer.name());
     let terminal = !no_input && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     // `upgrade` shows every question of the layers it moves, to change their answers.
@@ -487,7 +514,7 @@ pub fn prepare_from(
                     .collect();
                 hooks.push((layer.name().to_owned(), first, runs));
             }
-            // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
+            // `sync <name>`: a layer not synced keeps its locked exports, so the later layers
             // are rendered with what the lock says.
             let given = match (only, locked) {
                 (Some(n), Some(l)) if n != layer.name() => l.exports.clone(),
@@ -656,6 +683,7 @@ pub fn prepare_from(
         before,
         after,
         messages,
+        resolved,
     })
 }
 
@@ -748,26 +776,24 @@ const CACHE: &str = ".tpl3k/cache";
 /// Returns whether conflicts were written. `restore`: a path relative to the project root.
 pub fn sync(
     manifest_path: &Path,
-    dry_run: bool,
     no_input: bool,
     git: Git,
     restore: Option<&str>,
     only: Option<&str>,
 ) -> Result<bool> {
-    let prepared = prepare(manifest_path, git, no_input, restore, only, !dry_run)?;
-    apply_prepared(manifest_path, prepared, dry_run)
+    let prepared = prepare(manifest_path, git, no_input, restore, only, true)?;
+    apply_prepared(manifest_path, prepared)
 }
 
-/// Prints the plan and, unless `dry_run`, applies it: the answers asked, the files, the cache
-/// and the lock. Returns whether conflicts were written.
-pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: bool) -> Result<bool> {
-    print(&prepared.plan);
-    if dry_run {
-        for run in prepared.before.iter().chain(&prepared.after) {
-            println!("command   {}, {}: {}", run.layer, run.what, run.command);
-        }
-        println!("Dry run: nothing written.");
-        return Ok(false);
+/// Prints the plan and applies it: the answers asked, the files, the cache and the lock.
+/// Returns whether conflicts were written.
+pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bool> {
+    for path in &prepared.resolved {
+        println!("resolved  {path}");
+    }
+    // Only conflicts closed: not "Up to date", the lock is written.
+    if prepared.resolved.is_empty() || !prepared.plan.actions.is_empty() {
+        print(&prepared.plan);
     }
 
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
@@ -820,7 +846,9 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
         left.join("\n")
     };
     if plan.has_conflicts() {
-        println!("Open conflicts: fix the files, then run `tpl3k resolve <path>`.");
+        println!(
+            "Open conflicts: fix the files (no markers left, the .tpl3k-new deleted), then run `tpl3k sync`."
+        );
         if !after.is_empty() {
             // A script would read the markers.
             println!("Then run these commands, not run:\n{}", left(0));
@@ -861,33 +889,35 @@ fn blob_name(hash: &str) -> &str {
         .expect("checked by Lock::parse")
 }
 
+pub fn print_action(action: &Action) {
+    match action {
+        Action::Write {
+            path,
+            replaces_changes: false,
+            ..
+        } => println!("write     {path}"),
+        Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
+        Action::Merge { path, .. } => println!("merge     {path}"),
+        Action::Delete { path } => println!("delete    {path}"),
+        Action::Move { from, path } => println!("move      {from} -> {path}"),
+        Action::Chmod { path, executable } => {
+            println!(
+                "chmod     {path} ({}x)",
+                if *executable { "+" } else { "-" }
+            )
+        }
+        Action::Conflict { path, reason, .. } | Action::StillOpen { path, reason } => {
+            println!("conflict  {path}: {reason}")
+        }
+        Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
+    }
+}
+
 fn print(plan: &Plan) {
     if plan.actions.is_empty() {
         println!("Up to date.");
     }
-    for action in &plan.actions {
-        match action {
-            Action::Write {
-                path,
-                replaces_changes: false,
-                ..
-            } => println!("write     {path}"),
-            Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
-            Action::Merge { path, .. } => println!("merge     {path}"),
-            Action::Delete { path } => println!("delete    {path}"),
-            Action::Move { from, path } => println!("move      {from} -> {path}"),
-            Action::Chmod { path, executable } => {
-                println!(
-                    "chmod     {path} ({}x)",
-                    if *executable { "+" } else { "-" }
-                )
-            }
-            Action::Conflict { path, reason, .. } | Action::StillOpen { path, reason } => {
-                println!("conflict  {path}: {reason}")
-            }
-            Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
-        }
-    }
+    plan.actions.iter().for_each(print_action);
 }
 
 fn move_file(root: &Path, from: &str, to: &str) -> std::io::Result<()> {

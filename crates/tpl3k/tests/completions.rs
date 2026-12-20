@@ -7,7 +7,7 @@ fn prints_a_script_for_each_shell() {
         let out = cmd.args(["completions", shell]).assert().success();
         let script = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
         assert!(
-            script.contains("upgrade") && script.contains("dry-run"),
+            script.contains("upgrade") && script.contains("no-input"),
             "{shell}"
         );
     }

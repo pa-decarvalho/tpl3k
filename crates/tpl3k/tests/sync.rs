@@ -56,10 +56,10 @@ fn sync_writes_once_then_keeps_local_changes() {
     assert_eq!(read(d, ".tpl3k/.gitignore"), "/cache/\n");
     assert_eq!(read(d, ".tpl3k/project.lock"), lock);
 
-    // A new answer: the dry run shows it, writes nothing; the sync writes it.
+    // A new answer: diff shows it, writes nothing; the sync writes it.
     set_python(d, "3.13");
-    let out = tpl3k(d, &["sync", "--dry-run"]);
-    assert!(out.contains("write     pyproject.toml"), "{out}");
+    let out = tpl3k(d, &["diff"]);
+    assert!(out.contains("+++ b/pyproject.toml"), "{out}");
     assert!(read(d, "pyproject.toml").contains(">=3.12"));
     tpl3k(d, &["sync"]);
     assert!(read(d, "pyproject.toml").contains(">=3.13"));
@@ -148,25 +148,23 @@ fn status_diff_check_and_resolve() {
     tpl3k_code(d, &["sync"], 2);
     let out = tpl3k(d, &["status"]);
     assert!(out.contains("conflict  pyproject.toml (python)"), "{out}");
-    let out = tpl3k(d, &["--format", "json", "status"]);
+    let out = tpl3k(d, &["status", "--format", "json"]);
     assert!(out.contains("\"state\": \"conflict\""), "{out}");
-    let out = tpl3k_code(d, &["--format", "json", "check"], 3);
+    let out = tpl3k_code(d, &["check", "--format", "json"], 3);
     assert!(
         out.contains("\"conflicts\": [\n    \"pyproject.toml\"\n  ]"),
         "{out}"
     );
-    tpl3k_code(d, &["resolve", "pyproject.toml"], 1);
-
+    let out = tpl3k(d, &["status"]);
+    assert!(out.contains("markers are still in the file"), "{out}");
+    // Fixed by hand, its markers gone: closed, no `resolve` step; the sync writes the lock.
     let fixed = "[project]\nname = \"my-app\"\nrequires-python = \">=3.10\"\n";
     fs::write(d.join("pyproject.toml"), fixed).unwrap();
-    assert_eq!(
-        tpl3k(d, &["resolve", "pyproject.toml"]),
-        "Resolved pyproject.toml.\n"
-    );
     let out = tpl3k(d, &["status"]);
     assert!(out.contains("changed   pyproject.toml"), "{out}");
+    tpl3k(d, &["sync"]);
     tpl3k(d, &["check"]);
-    tpl3k_code(d, &["resolve", "pyproject.toml"], 1);
+    assert!(!read(d, ".tpl3k/project.lock").contains("conflict = true"));
 }
 
 #[test]
@@ -198,10 +196,10 @@ fn several_layers() {
     assert_eq!(read(d, ".gitlab-ci.yml"), "ci\n");
     assert!(tpl3k(d, &["status", "--format", "json"]).contains("\"ci\""));
 
-    // --layer: only that layer.
+    // A layer named: only that layer.
     fs::write(d.join("ci/template/extra"), "2\n").unwrap();
-    assert_eq!(tpl3k(d, &["sync", "--layer", "ci"]), "write     extra\n");
-    tpl3k_code(d, &["sync", "--layer", "nope"], 1);
+    assert_eq!(tpl3k(d, &["sync", "ci"]), "write     extra\n");
+    tpl3k_code(d, &["sync", "nope"], 1);
 
     // The layer removed: its file deleted, .gitlab-ci.yml back to the python layer's.
     fs::write(d.join(".tpl3k/project.toml"), &one_layer).unwrap();
@@ -344,7 +342,7 @@ fn init_adopts_an_existing_project() {
 
     // Our version kept whole: the next sync leaves it alone.
     fs::write(p.join("different"), "mine\n").unwrap();
-    tpl3k(p, &["resolve", "different"]);
+    assert_eq!(tpl3k(p, &["sync"]), "resolved  different\n");
     assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
     assert_eq!(read(p, "different"), "mine\n");
 }
@@ -491,7 +489,7 @@ fn hooks_run_after_a_sync_that_writes() {
     // Not trusted: nothing written.
     run(&["sync"], 1);
     assert!(!project.join("a.txt").exists());
-    let out = run(&["sync", "--dry-run"], 0);
+    let out = run(&["diff"], 0);
     assert!(
         out.contains("command   tpl, hook: echo synced>> log.txt\n"),
         "{out}"

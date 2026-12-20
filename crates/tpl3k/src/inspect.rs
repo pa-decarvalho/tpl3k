@@ -1,5 +1,4 @@
-//! `status`, `diff`, `resolve` and `check`: they read the project; only `resolve` writes,
-//! and only the lock.
+//! `status`, `diff` and `check`: they read the project, they write nothing.
 
 use std::path::Path;
 
@@ -8,11 +7,12 @@ use tpl3k_core::plan::{self, Action, State};
 
 use crate::Format;
 use crate::git::Git;
-use crate::sync::{self, prepare, read_local, read_lock, write_atomic};
+use crate::sync::{self, prepare, read_local, read_lock};
 
 pub fn status(manifest: &Path, format: Format) -> Result<()> {
     let root = sync::root(manifest);
-    let (_, lock) = read_lock(&root)?;
+    let (_, mut lock) = read_lock(&root)?;
+    let (_, why) = sync::close_fixed(&root, &mut lock)?;
     let local = read_local(&root, lock.files.keys().cloned())?;
     let files = plan::status(&lock, &local);
     if let Format::Json = format {
@@ -24,16 +24,23 @@ pub fn status(manifest: &Path, format: Format) -> Result<()> {
     }
     for f in files.iter().filter(|f| f.state != State::Unchanged) {
         let state = format!("{:?}", f.state).to_lowercase();
-        println!("{state:<9} {} ({})", f.path, f.owners.join(", "));
+        // Why a conflict stays open: what is left to fix.
+        let open = why
+            .get(&f.path)
+            .map(|w| format!(": {w}"))
+            .unwrap_or_default();
+        println!("{state:<9} {} ({}){open}", f.path, f.owners.join(", "));
     }
     let unchanged = files.iter().filter(|f| f.state == State::Unchanged).count();
     println!("{} generated files, {unchanged} unchanged.", files.len());
     Ok(())
 }
 
-/// The unified diff of what a sync would write or delete, for `path` or every file.
+/// The unified diff of what a sync would write or delete, for `path` or every file; then the
+/// commands it would run (migrations, hooks).
 pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
-    let prepared = prepare(manifest, git, true, None, None, false)?;
+    // A question asked in a terminal, as a sync asks it; nothing written.
+    let prepared = prepare(manifest, git, false, None, None, false)?;
     let empty = Vec::new();
     for action in &prepared.plan.actions {
         let (p, new) = match action {
@@ -57,7 +64,13 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
                 }
                 continue;
             }
-            Action::Skip { .. } | Action::StillOpen { .. } => continue,
+            // What the sync keeps, and why: no patch.
+            Action::Skip { path: p, .. } | Action::StillOpen { path: p, .. } => {
+                if path.is_none_or(|wanted| wanted == p) {
+                    sync::print_action(action);
+                }
+                continue;
+            }
         };
         // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
         // A moved file answers to both its paths.
@@ -85,22 +98,14 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
             _ => println!("Binary files a/{from} and b/{p} differ"),
         }
     }
-    Ok(())
-}
-
-pub fn resolve(manifest: &Path, path: &str) -> Result<()> {
-    let root = sync::root(manifest);
-    let (_, mut lock) = read_lock(&root)?;
-    let local = read_local(&root, [path.to_owned()])?;
-    let new_file_left = root.join(format!("{path}.tpl3k-new")).exists();
-    plan::resolve(
-        &mut lock,
-        path,
-        local.get(path).map(Vec::as_slice),
-        new_file_left,
-    )?;
-    write_atomic(&root.join(sync::LOCK), lock.to_string().as_bytes(), false)?;
-    println!("Resolved {path}.");
+    if path.is_none() {
+        for p in &prepared.resolved {
+            println!("resolved  {p}");
+        }
+        for run in prepared.before.iter().chain(&prepared.after) {
+            println!("command   {}, {}: {}", run.layer, run.what, run.command);
+        }
+    }
     Ok(())
 }
 

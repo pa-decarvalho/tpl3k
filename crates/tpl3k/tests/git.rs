@@ -185,7 +185,7 @@ fn outdated_and_upgrade() {
     tpl3k(&project, &["upgrade"], 0);
     assert!(read(&project, "hello.txt").ends_with("v1.1\n"));
     assert!(read(&project, ".tpl3k/project.toml").contains("version = \"^1\""));
-    let out = tpl3k(&project, &["--format", "json", "outdated"], 0);
+    let out = tpl3k(&project, &["outdated", "--format", "json"], 0);
     assert!(
         out.contains("\"current\": \"v1.1.0\"") && out.contains("\"latest\": \"v2.0.0\""),
         "{out}"
@@ -422,7 +422,6 @@ fn folder() {
     git(repo, &["tag", "1.1.0"]);
     tpl3k(project, &["upgrade"], 1);
     assert_eq!(read(project, "a"), "1\n");
-    tpl3k(project, &["render", "../tpl", "out"], 1);
 }
 
 #[test]
@@ -527,13 +526,13 @@ fn migrations_run_between_releases() {
     git(&repo, &["tag", "v2.0.0"]);
     let lock = read(&project, ".tpl3k/project.lock");
 
-    // A dry run lists them, runs nothing.
+    // diff lists them, runs nothing.
     fs::write(
         project.join(".tpl3k/project.toml"),
         format!("[[layers]]\nsrc = \"git+{src}\"\nversion = \"^2\"\n"),
     )
     .unwrap();
-    let (out, _) = tpl3k_in(&project, &config, &["sync", "--dry-run"], 0);
+    let (out, _) = tpl3k_in(&project, &config, &["diff"], 0);
     assert!(
         out.contains(&format!("command   tpl, migration 2.0.0, before: {mv}\n")),
         "{out}"

@@ -88,7 +88,8 @@ $ tpl3k status       # each generated file: unchanged, changed, deleted or in co
 A file changed on both sides is merged; overlapping changes are written
 between `<<<<<<< local` and `>>>>>>> template`; a binary file keeps yours,
 and the template's version goes to `<path>.tpl3k-new`. Fix the file (and
-delete the `.tpl3k-new`), then `tpl3k resolve <path>`.
+delete the `.tpl3k-new`): tpl3k sees it is fixed, and the next `tpl3k sync`
+records it.
 
 In CI, `tpl3k check` fails when the project drifted from its template or a
 conflict is open.
@@ -98,20 +99,17 @@ conflict is open.
 | Command | What it does |
 | --- | --- |
 | `init [<src>...]` | Create `.tpl3k/project.toml`; with templates (the layers, in order), ask their questions, then sync |
-| `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--layer <name>` |
+| `sync [<name>]` | Bring the project in line with the manifest; with a name, only that layer's files. `--no-input` |
 | `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync |
 | `remove <name>` | Remove a layer, then sync: its unchanged files are deleted, the changed ones kept |
-| `diff [<path>]` | Show what a sync would change |
-| `status` | Each generated file: unchanged, changed, deleted or in conflict |
-| `resolve <path>` | Mark a conflict as resolved |
-| `outdated` | List the templates that have a newer version |
+| `diff [<path>]` | Show what a sync would change, and the commands it would run |
+| `status` | Each generated file: unchanged, changed, deleted or in conflict. `--format json` |
+| `outdated` | List the templates that have a newer version. `--format json` |
 | `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it); in a terminal, change the answers in the questions' screen (`--no-input`: not); then sync |
-| `check` | Fail (exit 3) on drift or an open conflict, for CI |
-| `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
+| `check` | Fail (exit 3) on drift or an open conflict, for CI. `--format json` |
 | `completions <shell>` | Print the completion script of a shell |
 
-`--format json` for `status`, `outdated` and `check`; `--offline` never
-fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
+`--offline` never fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
 or an open conflict (`check`).
 
 A project that already exists, made with Copier or by hand:
@@ -170,7 +168,7 @@ when = "{{ use_click }}"   # generated only when true
   (Jinja2 syntax) and lose the suffix; the others are copied as is, so the
   `{{ }}` of a CI file needs no escaping. File and folder names are always
   rendered.
-- Try it without a project: `tpl3k render ./my-template /tmp/out`.
+- Try it in a scratch folder: `tpl3k init ./my-template --project /tmp/out`.
 - A full example: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example),
   and on top of it, for several layers,
   [tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci).

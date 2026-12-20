@@ -2,17 +2,15 @@
 
 | Command | What it does |
 | --- | --- |
-| `init [<src>...]` | Create `.tpl3k/project.toml`; with templates (the layers, in order), ask their questions in one screen, then sync. `--no-sync`: [only write the questions](getting-started.md#see-every-question-first). `-a`, `--answer <key>=<value>`, `--answers-file <toml>`: [answers without a prompt](getting-started.md#answer-from-a-script) |
-| `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--restore <path>`, `--layer <name>` (only that layer's files) |
-| `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync. `--no-sync`, `--answer` and `--answers-file` as for `init` |
+| `init [<src>...]` | Create `.tpl3k/project.toml`; with templates (the layers, in order), ask their questions in one screen, then sync. `--no-sync`: [only write the questions](getting-started.md#see-every-question-first). `-a`, `--answer <key>=<value>`, `--answers-file <toml>`: [answers without a prompt](getting-started.md#answer-from-a-script), `--no-input`: never ask |
+| `sync [<name>]` | Bring the project in line with the manifest; with a name, only that layer's files. `--no-input`, `--restore <path>` |
+| `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync. `--no-sync`, `--answer`, `--answers-file` and `--no-input` as for `init` |
 | `remove <name>` | Remove a layer, then sync: its unchanged files are deleted, the changed ones kept |
-| `diff [<path>]` | Show what a sync would change |
-| `status` | Each generated file: unchanged, changed, deleted or in conflict |
-| `resolve <path>` | Mark a conflict as resolved |
-| `outdated` | List the templates that have a newer version |
+| `diff [<path>]` | Show what a sync would change, and the commands it would run |
+| `status` | Each generated file: unchanged, changed, deleted or in conflict. `--format json` |
+| `outdated` | List the templates that have a newer version. `--format json` |
 | `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it); in a terminal, change the answers in the questions' screen (`--no-input`: not); then sync |
-| `check` | Fail (exit 3) on drift or an open conflict, for CI |
-| `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
+| `check` | Fail (exit 3) on drift or an open conflict, for CI. `--format json` |
 | `completions <shell>` | Print the [completion](#shell-completion) script of a shell |
 
 `init` on a project that already has files: [Adopt an existing project](adopt.md).
@@ -30,7 +28,6 @@ starts with `gh:` is `./gh:…`.
 | `--project <dir>` | The project folder, the one that holds `.tpl3k/` (default `.`) |
 | `--offline` | Use only what the Git cache (`~/.cache/tpl3k/git/`) has, never the network |
 | `--trust` | Let the templates run their commands ([migrations](templates.md#migrations), [hooks](templates.md#hooks)), even if not in `trusted_sources` |
-| `--format json` | For `status`, `outdated` and `check` |
 | `-v`, `--verbose` | Show what tpl3k does, each `git` command included |
 | `--color <when>` | `auto`, `always` or `never` |
 

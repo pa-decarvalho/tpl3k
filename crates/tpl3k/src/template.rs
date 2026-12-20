@@ -1,8 +1,8 @@
-//! Reading a local template and writing a rendering: the file system side of `tpl3k render`.
+//! Reading a local template, and asking its questions without the screen.
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::path::Path;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -147,30 +147,6 @@ fn walk(root: &Path, dir: &Path, tree: &mut Tree) -> Result<()> {
     Ok(())
 }
 
-/// Writes every file under `dest`, never over an existing one: checked for all files first,
-/// so a refused rendering writes nothing.
-pub fn write(dest: &Path, tree: &Tree) -> Result<()> {
-    if let Some(path) = tree.keys().find(|p| dest.join(p).exists()) {
-        return Err(miette!("{} already exists", dest.join(path).display()));
-    }
-    for (path, entry) in tree {
-        let target = dest.join(path);
-        let wrote = (|| -> io::Result<()> {
-            fs::create_dir_all(target.parent().expect("has a parent"))?;
-            let mut file = fs::File::create_new(&target)?;
-            file.write_all(&entry.content)?;
-            if entry.executable {
-                set_executable(&file)?;
-            }
-            Ok(())
-        })();
-        wrote
-            .into_diagnostic()
-            .wrap_err_with(|| format!("cannot write {}", target.display()))?;
-    }
-    Ok(())
-}
-
 #[cfg(unix)]
 fn is_executable(meta: &fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -180,20 +156,6 @@ fn is_executable(meta: &fs::Metadata) -> bool {
 #[cfg(not(unix))]
 fn is_executable(_: &fs::Metadata) -> bool {
     false
-}
-
-#[cfg(unix)]
-fn set_executable(file: &fs::File) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut perms = file.metadata()?.permissions();
-    // Executable for whoever can read it (umask kept), as git does.
-    perms.set_mode(perms.mode() | (perms.mode() & 0o444) >> 2);
-    file.set_permissions(perms)
-}
-
-#[cfg(not(unix))]
-fn set_executable(_: &fs::File) -> io::Result<()> {
-    Ok(())
 }
 
 /// Asks one question in the terminal, its default filled in; `None` without a terminal, on
