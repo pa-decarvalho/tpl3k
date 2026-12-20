@@ -90,8 +90,15 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
         let line = Span::styled(format!(" ✗ {why}"), fg(RED).add_modifier(Modifier::BOLD));
         frame.render_widget(line, refused);
     }
-    // The template's panel on the right, when the questions keep their room.
-    let panel_width = if body.width >= 100 { INFO } else { 0 };
+    // The template's panel on the right, when the questions keep their room: their columns,
+    // the spaces between them, the row's mark and the borders; 60 at least, for the help and
+    // the buttons in the frame's bottom.
+    let table_width = (widths(form).iter().sum::<u16>() + 2 * 4 + 1 + 2).max(60);
+    let panel_width = if body.width >= 2 + table_width + INFO {
+        INFO
+    } else {
+        0
+    };
     let [table, about] = Layout::horizontal([Constraint::Min(0), Constraint::Length(panel_width)])
         .areas(body.inner(Margin::new(1, 0)));
     questions(frame, table, form, page.new);
@@ -101,6 +108,26 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
     neon(frame, bottom, "─");
     frame.render_widget(keys(form, several), foot);
     popup(frame, body, form);
+}
+
+/// Each column as wide as its content, as drawn: the answers' and the defaults' within a
+/// bound.
+fn widths(form: &Form) -> [u16; 5] {
+    let shown = form.visible();
+    let widest = |text: &dyn Fn(&Field) -> String, least: usize, most: usize| {
+        let widths = shown
+            .iter()
+            .map(|&i| Span::raw(text(&form.fields[i])).width());
+        let width = widths.max().unwrap_or(0).clamp(least, most);
+        u16::try_from(width).unwrap_or(u16::MAX)
+    };
+    [
+        1,
+        widest(&|f| f.name.to_owned(), 8, usize::MAX),
+        widest(&|f| answer(f).content.into_owned(), 8, 40),
+        widest(&|f| default(f.q), 7, 20),
+        widest(&|f| format!("{:?}", f.q.kind), 4, 11),
+    ]
 }
 
 /// The width of the template's panel.
@@ -118,14 +145,21 @@ fn info(frame: &mut Frame, area: Rect, page: &Page, form: &Form) {
             Span::styled(to.clone(), fg(TEAL).add_modifier(Modifier::BOLD)),
         ]),
         (_, Some(version)) => Line::styled(version.clone(), fg(TEAL)),
-        (_, None) => Line::styled("no release", fg(DIM)),
+        (Some(from), None) => Line::from(vec![
+            Span::styled(from.clone(), fg(DIM)),
+            Span::styled(" → ", fg(PINK)),
+            Span::styled("no release", fg(TEAL)),
+        ]),
+        (None, None) => Line::styled("no release", fg(DIM)),
     };
     let what = if page.new {
         "new questions"
     } else {
         "questions"
     };
-    let src = page.src.trim_start_matches("git+");
+    // A credential in the URL stays out of sight.
+    let src = crate::git::redact(&page.src);
+    let src = src.trim_start_matches("git+");
     let src = src.trim_start_matches("https://").trim_end_matches(".git");
     let lines = vec![
         Line::styled(
@@ -161,10 +195,6 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
             )),
         ])
     });
-    let width = shown.iter().map(|&i| form.fields[i].name.chars().count());
-    let width = u16::try_from(width.max().unwrap_or(0))
-        .unwrap_or(u16::MAX)
-        .max(8);
 
     // The buttons, right in the frame's bottom; the row's help on the left, cut before them.
     let button = |text: &str, focus: Focus, idle: Style| {
@@ -202,19 +232,7 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     let header = Row::new(["", "QUESTION", "ANSWER", "DEFAULT", "TYPE"])
         .style(fg(YELLOW).add_modifier(Modifier::BOLD))
         .bottom_margin(1);
-    // Each column as wide as its content: the answers' and the defaults' within a bound.
-    let widest = |text: &dyn Fn(&Field) -> usize, header: usize, most: usize| {
-        let widths = shown.iter().map(|&i| text(&form.fields[i]));
-        let width = widths.max().unwrap_or(0).clamp(header, most);
-        u16::try_from(width).unwrap_or(u16::MAX)
-    };
-    let columns = [
-        Constraint::Length(1),
-        Constraint::Length(width),
-        Constraint::Length(widest(&|f| answer(f).width(), 8, 40)),
-        Constraint::Length(widest(&|f| default(f.q).chars().count(), 7, 20)),
-        Constraint::Length(widest(&|f| format!("{:?}", f.q.kind).len(), 4, 11)),
-    ];
+    let columns = widths(form).map(Constraint::Length);
     let selected = if form.focus == Focus::Table {
         Style::new().bg(VIOLET).add_modifier(Modifier::BOLD)
     } else {

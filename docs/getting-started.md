@@ -41,9 +41,6 @@ generated for the first time (a manifest written by hand, or `add` with
 `--no-sync`) are in the same screen, one tab each; Generate checks them all
 and generates them together:
 
-On the right, when the terminal is wide enough, the template of the tab: its
-name, its version, its questions and where it comes from.
-
 | Key | Does |
 | --- | --- |
 | ↑ ↓, a click | choose a question |
@@ -58,6 +55,9 @@ name, its version, its questions and where it comes from.
 In a text, the cursor moves (← →, Home, End, ↑ ↓ between lines, Ctrl-← → by
 word), Delete and Backspace erase, Ctrl-U undoes and Ctrl-R redoes, and a paste arrives in one
 go (on one line for a text of one line).
+
+On the right, when the terminal is wide enough, the template of the tab: its
+name, its version, its questions and where it comes from.
 
 With `init`, the first row is the project's folder, `--project` (`.` by
 default): change it there if you like. Nothing is written before Generate:

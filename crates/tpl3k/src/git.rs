@@ -336,7 +336,7 @@ impl Repo {
 }
 
 /// `scheme://user:secret@host/...` without `user:secret`.
-fn redact(s: &str) -> String {
+pub(crate) fn redact(s: &str) -> String {
     let Some(start) = s.find("://").map(|i| i + 3) else {
         return s.to_owned();
     };
