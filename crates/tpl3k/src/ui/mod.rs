@@ -21,8 +21,11 @@ pub struct Page<'a> {
     pub spec: &'a TemplateSpec,
     /// The answers it already has (`[shared]`, the manifest's): not asked.
     pub given: toml::Table,
-    /// Its template's name and version, shown in the header.
-    pub template: String,
+    /// The version generated, if any (a Git release); `from`: the lock's, when it moves.
+    pub version: Option<String>,
+    pub from: Option<String>,
+    /// Where the template comes from, as the manifest says.
+    pub src: String,
     /// A layer generated before: its questions are new.
     pub new: bool,
 }

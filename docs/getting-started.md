@@ -41,6 +41,9 @@ generated for the first time (a manifest written by hand, or `add` with
 `--no-sync`) are in the same screen, one tab each; Generate checks them all
 and generates them together:
 
+On the right, when the terminal is wide enough, the template of the tab: its
+name, its version, its questions and where it comes from.
+
 | Key | Does |
 | --- | --- |
 | ↑ ↓, a click | choose a question |
