@@ -17,6 +17,7 @@ jactionlint = "2.7.2"
 shellcheck = "0.12.0"
 gitleaks = "8.30.1"
 committed = "1.1.12"
+"aqua:aquasecurity/trivy" = "0.77.0"
 
 [tasks.lint]
 description = "Static checks (CI, on pull requests)"

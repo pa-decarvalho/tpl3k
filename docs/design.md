@@ -635,6 +635,16 @@ releases, installed with mise (`github:pa-decarvalho/tpl3k`), the
 `tpl3k` crate on crates.io (which also holds the name), and wheels on PyPI.
 The work is in #11.
 
+A Docker image (#246), `ghcr.io/pa-decarvalho/tpl3k:<X.Y.Z>` and `latest`, for
+linux/amd64 and linux/arm64: Alpine with Git (Git sources) and a shell
+(hooks), the release's musl binary, `HOME=/tmp` for any `--user`, Git's
+`safe.directory` open (a mounted project is another user's). Trivy fails a
+build on a HIGH or CRITICAL vulnerability with a fix: on the release pull
+request and the tag (`docker-build`, before the push), on a pull request
+that changes the image, and weekly on the published `latest`
+(`docker.yml`). Dependabot bumps Alpine, pinned by digest, as a `fix`.
+The GitHub Container Registry: no account nor secret, the workflow token.
+
 - Stages: lint and test on pull requests, build on the release one, release
   on main (Releasaurus tags `X.Y.Z`), build and publish on the tag
   (`publish.yml`). Releasaurus must push with

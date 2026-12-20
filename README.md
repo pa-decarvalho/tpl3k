@@ -43,6 +43,7 @@ A template to look at or to start from: [tpl3k-template-example](https://github.
 | Cargo | `cargo install tpl3k` |
 | Python ([uv](https://docs.astral.sh/uv/), pipx, pip) | `uvx tpl3k`, or `pipx install tpl3k` |
 | A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
+| [Docker](https://github.com/pa-decarvalho/tpl3k/pkgs/container/tpl3k) | `docker run --rm -it -v "$PWD:/project" --user "$(id -u):$(id -g)" ghcr.io/pa-decarvalho/tpl3k sync` |
 
 Tab can complete the commands: see [Shell completion](https://pa-decarvalho.github.io/tpl3k/commands/#shell-completion).
 

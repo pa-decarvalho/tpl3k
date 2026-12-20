@@ -1,0 +1,57 @@
+---
+# The Docker image (#246) scanned for vulnerabilities outside a release: on a pull request that
+# changes it (a Dependabot bump of Alpine), built from a Linux binary made here; and weekly, the
+# published `latest`, for an advisory that came after it (a failed run is GitHub's mail).
+name: Docker
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .mise/tasks/docker/**
+      - .mise/tasks/trivy/**
+      - .github/workflows/docker.yml
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: rust aqua:aquasecurity/trivy
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - run: mise run cargo:build && mise run docker:image && mise run trivy:scan
+        env:
+          TARGET: x86_64-unknown-linux-musl
+          MISE_TASK_RUN_AUTO_INSTALL: false # rust and trivy only
+
+  published:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: aqua:aquasecurity/trivy
+      - run: mise run trivy:scan
+        env:
+          IMAGE: ghcr.io/pa-decarvalho/tpl3k:latest
+          MISE_TASK_RUN_AUTO_INSTALL: false # trivy only

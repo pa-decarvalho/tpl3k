@@ -71,8 +71,8 @@ jobs:
           MISE_TASK_RUN_AUTO_INSTALL: false # rust and maturin only
       # Both made, or the build fails: the release pull request sees a missing one.
       - run: ls dist/*.sha256 wheels/*.whl
-      - if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # The release pull request's too: the image is built and scanned from them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tpl3k-${{ matrix.target }}
           path: |
@@ -103,18 +103,45 @@ jobs:
           path: site/
           include-hidden-files: true # as upload-pages-artifact took them
 
+  # The Docker image (#246), from the Linux binaries, for this runner's platform: a HIGH or
+  # CRITICAL vulnerability with a fix fails the build, so nothing is published.
+  docker-build:
+    name: build docker
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'releasaurus-release-')
+    needs: cargo-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false # what is published never comes from a cache another run could write
+          install_args: aqua:aquasecurity/trivy
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tpl3k-*-linux-musl
+          merge-multiple: true
+      - run: mise run docker:image && mise run trivy:scan
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: false # trivy only
+
   # The check the main branch requires: green when the builds passed, or did not run on an
   # ordinary pull request, so that auto-merge waits for them.
   build:
     if: always()
-    needs: [cargo-build, zensical-build]
+    needs: [cargo-build, zensical-build, docker-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$CARGO" = "$EXPECTED" && test "$ZENSICAL" = "$EXPECTED"
+      - run: >-
+          test "$CARGO" = "$EXPECTED" && test "$ZENSICAL" = "$EXPECTED"
+          && test "$DOCKER" = "$EXPECTED"
         env:
           CARGO: ${{ needs.cargo-build.result }}
           ZENSICAL: ${{ needs.zensical-build.result }}
+          DOCKER: ${{ needs.docker-build.result }}
           EXPECTED: >-
             ${{ (github.event_name != 'pull_request'
             || startsWith(github.head_ref, 'releasaurus-release-'))
@@ -229,3 +256,37 @@ jobs:
         id: deploy
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+
+  # The image for linux/amd64 and linux/arm64, as scanned (docker-build), to ghcr.io.
+  docker:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+      packages: write # ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false # what is published never comes from a cache another run could write
+          install: false # docker is on the runner
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tpl3k-*-linux-musl
+          merge-multiple: true
+      # arm64's `apk add` runs emulated; a builder that pushes several platforms.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          mise run docker:image
+        env:
+          IMAGE: ghcr.io/pa-decarvalho/tpl3k
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          MISE_TASK_RUN_AUTO_INSTALL: false # nothing to install

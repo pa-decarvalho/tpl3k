@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="The Docker image from dist/'s Linux binaries: loaded as tpl3k:local for this machine's platform, or, with IMAGE and TAG, pushed for linux/amd64 and linux/arm64"
+set -euo pipefail
+context=target/docker
+rm -rf "$context"
+for arch in amd64:x86_64 arm64:aarch64; do
+  archive=dist/tpl3k-${arch#*:}-unknown-linux-musl.tar.gz
+  if [ -f "$archive" ]; then
+    mkdir -p "$context/${arch%%:*}"
+    tar -xzf "$archive" -C "$context/${arch%%:*}"
+  fi
+done
+if [ -n "${IMAGE:-}" ]; then
+  docker buildx build --platform linux/amd64,linux/arm64 --file Dockerfile \
+    --tag "$IMAGE:$TAG" --tag "$IMAGE:latest" --push "$context"
+else
+  docker buildx build --file Dockerfile --tag tpl3k:local --load "$context"
+  docker run --rm tpl3k:local --version
+fi
