@@ -47,7 +47,13 @@ pub struct Prepared {
     messages: Vec<String>,
     /// The conflicts fixed by hand since the last sync, closed (`close_fixed`).
     pub resolved: Vec<String>,
+    /// By layer (its index, its name): its secret answers, with their defaults, kept in the
+    /// cache and taken out of the manifest (an `--answer` puts them there).
+    secrets: Vec<(usize, String, Secrets)>,
 }
+
+/// A layer's secret answers: name, value, default.
+type Secrets = Vec<(String, toml::Value, toml::Value)>;
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
 /// that edited the manifest keeps it then, so that `tpl3k sync` can finish.
@@ -88,6 +94,50 @@ type Asked = Vec<(String, toml::Value, bool)>;
 /// The manifest and the lock, from the project's root.
 pub const MANIFEST: &str = ".tpl3k/project.toml";
 pub const LOCK: &str = ".tpl3k/project.lock";
+/// The secret answers, by layer (#166): in the cache, which is never committed.
+const SECRETS: &str = ".tpl3k/cache/secrets.toml";
+
+fn read_secrets(root: &Path) -> Result<toml::Table> {
+    let path = root.join(SECRETS);
+    match fs::read_to_string(&path) {
+        Ok(text) => toml::from_str(&text)
+            .into_diagnostic()
+            .wrap_err_with(|| format!("cannot read {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(toml::Table::new()),
+        Err(e) => Err(e)
+            .into_diagnostic()
+            .wrap_err_with(|| format!("cannot read {}", path.display())),
+    }
+}
+
+/// A layer's secret answers kept on this machine, for the questions still secret.
+fn secrets_of(
+    secrets: &toml::Table,
+    layer: &str,
+    spec: &tpl3k_core::model::TemplateSpec,
+) -> toml::Table {
+    let kept = secrets.get(layer).and_then(toml::Value::as_table);
+    let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
+    let kept = kept.into_iter().flatten().filter(|(name, _)| secret(name));
+    kept.map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
+/// Written readable by its owner only: it holds the secrets.
+fn write_private(path: &Path, content: &[u8]) -> Result<()> {
+    let wrote = (|| -> std::io::Result<()> {
+        let dir = path.parent().expect("has a parent");
+        fs::create_dir_all(dir)?;
+        // tempfile's own mode: 0600 on Unix.
+        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+        tmp.write_all(content)?;
+        tmp.persist(path)?;
+        Ok(())
+    })();
+    wrote
+        .into_diagnostic()
+        .wrap_err_with(|| format!("cannot write {}", path.display()))
+}
 
 /// A folder's real path, also when it is not created yet (`init`): its first existing
 /// parent's, then the rest.
@@ -250,6 +300,7 @@ pub fn prepare_from(
     let root = root(manifest_path);
     let (old_text, mut old) = read_lock(&root)?;
     let (resolved, _) = close_fixed(&root, &mut old)?;
+    let kept_secrets = read_secrets(&root)?;
 
     let layers = &manifest.manifest().layers;
     if let Some(name) = only
@@ -319,6 +370,10 @@ pub fn prepare_from(
             let (version, _, spec, _) = &sources[index];
             let mut given = shared.clone();
             given.extend(layer.answers.clone());
+            // A secret kept on this machine is given: not asked again.
+            for (name, value) in secrets_of(&kept_secrets, layer.name(), spec) {
+                given.entry(name).or_insert(value);
+            }
             // A layer generated before: the questions its lock has an answer for get what a
             // sync gives them, the manifest's answer, else the template's default, else the
             // lock's. Shown filled in (seen) by `upgrade`, else not: only the new ones are
@@ -373,7 +428,7 @@ pub fn prepare_from(
         folder: new_project.then(|| root.display().to_string()),
         color: git.color,
     };
-    let (rendered, before, mut after, hooks, messages) = 'screen: loop {
+    let (rendered, before, mut after, hooks, messages, secrets) = 'screen: loop {
         if !pages.is_empty() {
             let given: Vec<_> = pages.iter().map(|p| typed[p.layer].clone()).collect();
             let Some(filled) = crate::ui::ask(&pages, &given, &at).into_diagnostic()? else {
@@ -390,7 +445,7 @@ pub fn prepare_from(
         // Every layer is rendered, even with `only`: a collision with another one is found.
         let mut rendered = Vec::new();
         let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
-        let mut messages = Vec::new();
+        let (mut messages, mut secrets) = (Vec::new(), Vec::new());
         // The exports of the layers rendered so far, by name.
         let mut exported = toml::Table::new();
         for (index, layer) in layers.iter().enumerate() {
@@ -403,7 +458,8 @@ pub fn prepare_from(
             // error ends the sync, as without a screen.
             let page = shown.filter(|_| (first || review(index)) && !typed[index].is_empty());
             let answers = loop {
-                let mut given = layer.answers.clone();
+                let mut given = secrets_of(&kept_secrets, layer.name(), spec);
+                given.extend(layer.answers.clone());
                 given.extend(kept[index].clone());
                 if shown.is_some() {
                     given.extend(typed[index].clone());
@@ -469,6 +525,18 @@ pub fn prepare_from(
                     }
                 }
             }
+            // A secret goes neither to the manifest nor to the lock: to the cache.
+            let secret = |name: &String| spec.questions.get(name).is_some_and(|q| q.secret);
+            asked.retain(|(name, _, _)| !secret(name));
+            let layer_secrets = answers.iter().filter(|(name, _)| secret(name));
+            let layer_secrets = layer_secrets.map(|(name, value)| {
+                let default = spec.questions[name]
+                    .default
+                    .clone()
+                    .unwrap_or_else(|| "".into());
+                (name.clone(), value.clone(), default)
+            });
+            secrets.push((index, layer.name().to_owned(), layer_secrets.collect()));
             let (tree, exports) = render::render(spec, files, &answers, &exported)?;
             let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
                 layer: layer.name().to_owned(),
@@ -526,12 +594,15 @@ pub fn prepare_from(
                 src: layer.src.clone(),
                 resolved_version: version.clone(),
                 commit: commit.clone(),
-                answers,
+                answers: answers
+                    .into_iter()
+                    .filter(|(name, _)| !secret(name))
+                    .collect(),
                 exports,
             };
             rendered.push((spec, tree, lock_layer, asked, files));
         }
-        break (rendered, before, after, hooks, messages);
+        break (rendered, before, after, hooks, messages, secrets);
     };
 
     let targets: Vec<_> = rendered
@@ -684,6 +755,7 @@ pub fn prepare_from(
         after,
         messages,
         resolved,
+        secrets,
     })
 }
 
@@ -796,8 +868,21 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
         print(&prepared.plan);
     }
 
+    // A secret given by `--answer` leaves the manifest: it is kept in the cache.
+    let mut edited = false;
+    for (index, _, values) in &prepared.secrets {
+        for (name, _, default) in values {
+            if prepared.manifest.manifest().layers[*index]
+                .answers
+                .contains_key(name)
+            {
+                prepared.manifest.remove_answer(*index, name, default);
+                edited = true;
+            }
+        }
+    }
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
-    if prepared.rendered.iter().any(|(_, asked)| !asked.is_empty()) {
+    if edited || prepared.rendered.iter().any(|(_, asked)| !asked.is_empty()) {
         for (index, (_, asked)) in prepared.rendered.iter().enumerate() {
             for (name, value, removed) in asked {
                 match removed {
@@ -813,6 +898,21 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bo
         )?;
     }
     let Prepared { root, plan, .. } = &prepared;
+    // Before the files that use them: a sync stopped after the files still knows them.
+    if prepared
+        .secrets
+        .iter()
+        .any(|(_, _, values)| !values.is_empty())
+    {
+        let mut kept = read_secrets(root)?;
+        for (_, layer, values) in &prepared.secrets {
+            let values = values
+                .iter()
+                .map(|(name, value, _)| (name.clone(), value.clone()));
+            kept.insert(layer.clone(), toml::Table::from_iter(values).into());
+        }
+        write_private(&root.join(SECRETS), kept.to_string().as_bytes())?;
+    }
     CHANGED.store(true, Ordering::Relaxed);
     apply(root, plan)?;
     // The renderings are the bases of the next sync.

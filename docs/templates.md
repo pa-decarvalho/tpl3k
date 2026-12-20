@@ -130,6 +130,28 @@ JSON string. One or the other on a question, not both: the editor shows no
 placeholder. A question with a `default` shows it filled in instead.
 An older `tpl3k` refuses them: set `min_tool_version`.
 
+### A secret
+
+A password or a token, for a file Git ignores (`.env`, `.npmrc`):
+
+```toml
+[questions.db_password]
+type = "string"
+secret = true
+default = ""
+help = "The local database's password"
+```
+
+It is typed masked, and never written in `.tpl3k/project.toml` nor in the
+lock, which are committed: tpl3k keeps it in `.tpl3k/cache/secrets.toml`, on
+this machine only, readable by you only, and the next syncs use it. An
+`--answer token=...` goes there too. To change it, write it in the manifest's
+answers: the next sync takes it, then moves it to the cache. A fresh clone does
+not know it: in a terminal, the questions' screen asks it again; without one
+(CI), its default is rendered, so a secret needs a `default`, as in Copier.
+A secret is a `string` of one line. What a template writes with it, a file,
+an `[exports]` value or a hook's command, is the template's to keep private.
+
 ### Labels of the choices
 
 A choice written `{ value = ..., label = "..." }` is shown by its label in

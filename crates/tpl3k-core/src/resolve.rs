@@ -486,6 +486,10 @@ default = 1
             "type = \"table\"\n[questions.x.fields.a]\ntype = \"int\"\nwhen = \"true\"\n",
             "type = \"table\"\ndefault = {}\n[questions.x.fields.a]\ntype = \"int\"\n",
             "type = \"table\"\n[questions.x.fields.a]\ntype = \"int\"\ndefault = \"x\"\n",
+            "type = \"int\"\nsecret = true\ndefault = 1\n",
+            "type = \"string\"\nsecret = true\n",
+            "type = \"string\"\nsecret = true\nmultiline = true\ndefault = \"\"\n",
+            "type = \"table\"\n[questions.x.fields.a]\ntype = \"string\"\nsecret = true\ndefault = \"\"\n",
         ] {
             let r = TemplateSpec::parse(&format!("{question}{bad}"));
             assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{bad}");

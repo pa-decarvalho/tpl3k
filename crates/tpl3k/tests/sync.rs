@@ -585,3 +585,36 @@ fn a_template_whose_tpl3k_is_a_link_is_refused() {
     tpl3k_code(&project, &["sync"], 1);
     assert!(!project.join("a").exists());
 }
+
+#[test]
+fn a_secret_is_kept_out_of_the_manifest_and_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
+    fs::create_dir_all(d.join("tpl/template")).unwrap();
+    fs::write(
+        d.join("tpl/.tpl3k/template.toml"),
+        "[template]\nname = \"t\"\n[questions.token]\ntype = \"string\"\nsecret = true\ndefault = \"\"\n",
+    )
+    .unwrap();
+    fs::write(d.join("tpl/template/.env.j2"), "TOKEN={{ token }}\n").unwrap();
+    let p = d.join("p");
+    fs::create_dir_all(&p).unwrap();
+    tpl3k(&p, &["init", "../tpl", "-a", "token=s3cr3t"]);
+    assert_eq!(read(&p, ".env"), "TOKEN=s3cr3t\n");
+    for committed in [".tpl3k/project.toml", ".tpl3k/project.lock"] {
+        assert!(!read(&p, committed).contains("s3cr3t"), "{committed}");
+    }
+    // Kept on this machine, in the cache Git ignores: the next sync renders it, not the default.
+    assert!(read(&p, ".tpl3k/cache/secrets.toml").contains("token = \"s3cr3t\""));
+    assert_eq!(read(&p, ".tpl3k/.gitignore"), "/cache/\n");
+    assert_eq!(tpl3k(&p, &["sync", "--no-input"]), "Up to date.\n");
+    // Changed in the manifest: taken, then moved to the cache.
+    let manifest = read(&p, ".tpl3k/project.toml");
+    let with = manifest.replace("# token = \"\"", "token = \"n3w\"");
+    fs::write(p.join(".tpl3k/project.toml"), with).unwrap();
+    tpl3k(&p, &["sync", "--no-input"]);
+    assert_eq!(read(&p, ".env"), "TOKEN=n3w\n");
+    assert!(!read(&p, ".tpl3k/project.toml").contains("n3w"));
+    assert!(read(&p, ".tpl3k/cache/secrets.toml").contains("n3w"));
+}
