@@ -523,7 +523,17 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   stand-in, is no base: a Git layer's base is rendered again from its locked
   commit with it; a changed secret or a folder template leaves none, a file
   changed on both sides is a conflict). An invalid secret is refused without
-  its text; an `[exports]` value holding one is a warning. Each sync takes it from
+  its text; an `[exports]` value holding one is a warning. The lock shows the
+  hash of such a file rendered with a stand-in, the real one is kept in
+  `.tpl3k/cache/hidden.toml` and put back when the lock is read (#242): the
+  plan never sees the difference. Without the table, a Git layer's base
+  rebuilt from its locked commit is also rendered with the stand-in, which
+  finds the real hash again. Not covered: a file several layers compose. Rejected: planning with the stand-in in the
+  file (finding the secret's text back in a local file is fragile: short
+  secrets, edits on its line, two layers with one name); and keeping no
+  table at all: without the old file's hash, a changed secret cannot be told
+  from a local edit, the file would keep the old secret (`--restore` by
+  hand). The table holds no more than the file next to it. Each sync takes it from
   `TPL3K_SECRET_<NAME>` (a character a shell cannot write as `_`), else asks it
   in a terminal (once per run: `init` in another folder), else stops: its default
   never stands in, it would replace what it rendered. The prefix is fixed: a
