@@ -73,12 +73,16 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     if screen.forms.is_empty() {
         return Ok(Some(filled(&screen)));
     }
+    let colors = draw::Colors::detect();
     let mut terminal = ratatui::try_init()?;
     // Without the mouse, the keys still work; without bracketed paste, a paste comes as keys.
     let _ = execute!(io::stdout(), EnableMouseCapture);
     let _ = execute!(io::stdout(), EnableBracketedPaste);
     let outcome = (|| loop {
-        terminal.draw(|f| draw::draw(f, at, pages, &mut screen))?;
+        terminal.draw(|f| {
+            draw::draw(f, at, pages, &mut screen);
+            draw::paint(f.buffer_mut(), colors);
+        })?;
         let outcome = match event::read()? {
             // Windows also sends the key's release.
             Event::Key(key) if key.kind == KeyEventKind::Press => screen.key(key),

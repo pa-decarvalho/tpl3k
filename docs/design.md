@@ -448,6 +448,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   version (the lock's, then the new one, when it moves), its questions, its
   source; the table's columns fit their content. Under 100 columns, no panel.
   The template's name left the header, so the logo fits in 80 columns.
+  In every terminal (#227): the screen is drawn in RGB, then its colours are
+  mapped to what the terminal has (`COLORTERM`, `TERM`): the 256 colours'
+  nearest, or a fixed choice of the 16 for the theme's own (the nearest one
+  would make the selected row's violet black); `NO_COLOR`: none, a lit
+  background in reverse video. Windows' terminals have RGB without saying so.
+  Under 60 columns, no DEFAULT nor TYPE.
   A text is typed with `ratatui-textarea` (#214), the ratatui organisation's
   continuation of `tui-textarea`, as the editing engine only: the popup draws
   its lines and cursor itself, in the screen's look. A cursor written by hand

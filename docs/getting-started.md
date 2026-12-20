@@ -59,6 +59,13 @@ go (on one line for a text of one line).
 On the right, when the terminal is wide enough, the template of the tab: its
 name, its version, its questions and where it comes from.
 
+The screen uses the colours your terminal has: all of them when `COLORTERM`
+says `truecolor` (and on Windows), else the 256 of `xterm-256color`, else
+the 16 of any terminal. With `NO_COLOR` set, none: the selected row is in
+reverse video. Under 60 columns, the table leaves out the defaults and the
+types. Git Bash's own terminal (mintty) may not pass the keys on: use
+Windows Terminal, or `--no-input`.
+
 With `init`, the first row is the project's folder, `--project` (`.` by
 default): change it there if you like. Nothing is written before Generate:
 a cancel leaves no folder and no manifest. A folder that is not empty is

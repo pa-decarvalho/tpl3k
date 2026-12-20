@@ -1,6 +1,7 @@
 //! The screen's drawing, in the year 3000 theme of the README's banner (`docs/assets/draw.py`).
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -176,10 +177,12 @@ fn info(frame: &mut Frame, area: Rect, page: &Page, form: &Form) {
 fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     let shown = form.visible();
     let seen = shown.iter().filter(|&&i| form.fields[i].seen).count();
+    // A narrow terminal leaves DEFAULT and TYPE out: the answers get the room.
+    let shown_columns = if area.width < 60 { 3 } else { 5 };
     let rows = shown.iter().map(|&i| {
         let f = &form.fields[i];
         let (mark, color) = if f.seen { ("✓", TEAL) } else { ("·", DIM) };
-        Row::new(vec![
+        let mut cells = vec![
             Cell::from(Span::styled(mark, fg(color))),
             Cell::from(Span::styled(f.name.to_owned(), fg(SILVER))),
             Cell::from(answer(f)),
@@ -188,7 +191,9 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
                 format!("{:?}", f.q.kind).to_lowercase(),
                 fg(DIM),
             )),
-        ])
+        ];
+        cells.truncate(shown_columns);
+        Row::new(cells)
     });
 
     // The buttons, right in the frame's bottom; the row's help on the left, cut before them.
@@ -224,10 +229,15 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     let block = block.title_bottom(
         Line::from(vec![cancel, Span::raw(" "), generate, Span::raw(" ")]).right_aligned(),
     );
-    let header = Row::new(["", "QUESTION", "ANSWER", "DEFAULT", "TYPE"])
+    let header = ["", "QUESTION", "ANSWER", "DEFAULT", "TYPE"];
+    let header = Row::new(header.into_iter().take(shown_columns))
         .style(fg(YELLOW).add_modifier(Modifier::BOLD))
         .bottom_margin(1);
-    let columns = widths(form).map(Constraint::Length);
+    let mut columns = widths(form).map(Constraint::Length).to_vec();
+    columns.truncate(shown_columns);
+    if shown_columns == 3 {
+        columns[2] = Constraint::Min(0);
+    }
     let selected = if form.focus == Focus::Table {
         Style::new().bg(VIOLET).add_modifier(Modifier::BOLD)
     } else {
@@ -482,6 +492,144 @@ fn default(q: &Question) -> String {
     }
 }
 
+/// What the terminal shows of colours.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Colors {
+    Rgb,
+    /// The 256 colours of `xterm-256color`.
+    Indexed,
+    /// The 16 ANSI colours.
+    Ansi,
+    /// `NO_COLOR`: none, what is lit in reverse video.
+    None,
+}
+
+impl Colors {
+    pub fn detect() -> Self {
+        Self::from_env(|name| std::env::var(name).ok())
+    }
+
+    fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let set = |name| var(name).filter(|v| !v.is_empty());
+        if set("NO_COLOR").is_some() {
+            Self::None
+        } else if cfg!(windows)
+            || matches!(set("COLORTERM").as_deref(), Some("truecolor" | "24bit"))
+        {
+            // Windows' terminals have RGB without saying so.
+            Self::Rgb
+        } else if set("TERM").is_some_and(|t| t.contains("256")) {
+            Self::Indexed
+        } else {
+            Self::Ansi
+        }
+    }
+}
+
+/// The frame's colours as the terminal has them, once drawn.
+pub fn paint(buffer: &mut Buffer, colors: Colors) {
+    if colors == Colors::Rgb {
+        return;
+    }
+    for cell in &mut buffer.content {
+        if colors == Colors::None {
+            // A lit background (the selected row, a focused button, the cursor) in reverse.
+            if ![BG, POPUP, Color::Reset].contains(&cell.bg) {
+                cell.modifier.insert(Modifier::REVERSED);
+            }
+            (cell.fg, cell.bg) = (Color::Reset, Color::Reset);
+        } else {
+            (cell.fg, cell.bg) = (fewer(cell.fg, colors, false), fewer(cell.bg, colors, true));
+        }
+    }
+}
+
+/// An RGB colour in the 256 or the 16 colours.
+fn fewer(c: Color, colors: Colors, background: bool) -> Color {
+    let Color::Rgb(r, g, b) = c else { return c };
+    if colors == Colors::Indexed {
+        return Color::Indexed(indexed(r, g, b));
+    }
+    // The theme's own, chosen so that each stays apart; the terminal's background as ours.
+    let named = [
+        (
+            BG,
+            if background {
+                Color::Reset
+            } else {
+                Color::Black
+            },
+        ),
+        (POPUP, Color::Reset),
+        (CHROME, Color::White),
+        (SILVER, Color::Gray),
+        (DIM, Color::DarkGray),
+        (TEAL, Color::Cyan),
+        (YELLOW, Color::Yellow),
+        (ORANGE, Color::LightRed),
+        (PINK, Color::Magenta),
+        (RED, Color::Red),
+        (VIOLET, Color::Blue),
+    ];
+    if let Some((_, named)) = named.iter().find(|(rgb, _)| *rgb == c) {
+        return *named;
+    }
+    // Between them (the neon line): the nearest of xterm's 16.
+    let ansi = [
+        (Color::Black, [0, 0, 0]),
+        (Color::Red, [205, 0, 0]),
+        (Color::Green, [0, 205, 0]),
+        (Color::Yellow, [205, 205, 0]),
+        (Color::Blue, [0, 0, 238]),
+        (Color::Magenta, [205, 0, 205]),
+        (Color::Cyan, [0, 205, 205]),
+        (Color::Gray, [229, 229, 229]),
+        (Color::DarkGray, [127, 127, 127]),
+        (Color::LightRed, [255, 0, 0]),
+        (Color::LightGreen, [0, 255, 0]),
+        (Color::LightYellow, [255, 255, 0]),
+        (Color::LightBlue, [92, 92, 255]),
+        (Color::LightMagenta, [255, 0, 255]),
+        (Color::LightCyan, [0, 255, 255]),
+        (Color::White, [255, 255, 255]),
+    ];
+    let far = |[x, y, z]: [u8; 3]| distance([r, g, b], [x, y, z]);
+    ansi.iter()
+        .min_by_key(|(_, rgb)| far(*rgb))
+        .map_or(c, |(named, _)| *named)
+}
+
+/// The nearest of the 256 colours: the 6×6×6 cube or the 24 greys.
+fn indexed(r: u8, g: u8, b: u8) -> u8 {
+    const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let level = |v: u8| {
+        (0..6u8)
+            .min_by_key(|&i| LEVELS[usize::from(i)].abs_diff(v))
+            .unwrap_or(0)
+    };
+    let (i, j, k) = (level(r), level(g), level(b));
+    let cube = [
+        LEVELS[usize::from(i)],
+        LEVELS[usize::from(j)],
+        LEVELS[usize::from(k)],
+    ];
+    let grey = ((u16::from(r) + u16::from(g) + u16::from(b)) / 3).saturating_sub(3) / 10;
+    let grey = u8::try_from(grey.min(23)).unwrap_or(23);
+    let level_grey = 8 + 10 * grey;
+    if distance([r, g, b], [level_grey; 3]) < distance([r, g, b], cube) {
+        232 + grey
+    } else {
+        16 + 36 * i + 6 * j + k
+    }
+}
+
+fn distance(a: [u8; 3], b: [u8; 3]) -> u32 {
+    a.iter()
+        .zip(b)
+        .map(|(&x, y)| u32::from(x.abs_diff(y)).pow(2))
+        .sum()
+}
+
 fn fg(c: Color) -> Style {
     Style::new().fg(c)
 }
@@ -631,6 +779,103 @@ default = []
             .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
             .collect();
         (lines, screen)
+    }
+
+    #[test]
+    fn colours_follow_the_terminal() {
+        let env = |pairs: &'static [(&str, &str)]| {
+            Colors::from_env(move |name| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        assert_eq!(
+            env(&[("NO_COLOR", "1"), ("COLORTERM", "truecolor")]),
+            Colors::None
+        );
+        if !cfg!(windows) {
+            assert_eq!(
+                env(&[("NO_COLOR", ""), ("COLORTERM", "truecolor")]),
+                Colors::Rgb
+            );
+            assert_eq!(env(&[("TERM", "xterm-256color")]), Colors::Indexed);
+            assert_eq!(env(&[("TERM", "xterm")]), Colors::Ansi);
+        }
+        assert_eq!(indexed(0, 0, 0), 16);
+        assert_eq!(indexed(255, 255, 255), 231);
+        assert_eq!(indexed(0x14, 0x14, 0x1c), 233);
+        assert_eq!(indexed(0xff, 0x3d, 0x8b), 16 + 36 * 5 + 6 + 2);
+    }
+
+    #[test]
+    fn fewer_colours_keep_the_selection_visible() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let pages = [page(&spec)];
+        let drawn = |colors| {
+            let form = Form::new(&spec, &given, &toml::Table::new(), None);
+            let mut screen = Screen::new(vec![form], 0);
+            let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+            terminal
+                .draw(|f| {
+                    draw(f, &context(), &pages, &mut screen);
+                    paint(f.buffer_mut(), colors);
+                })
+                .unwrap();
+            terminal.backend().buffer().clone()
+        };
+        // The selected row's name, `name`, in the table.
+        let row = |buffer: &Buffer| {
+            let y = (0..20)
+                .find(|&y| {
+                    (0..80)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                        .contains("▌✓  name")
+                })
+                .unwrap();
+            let x = (0..80).find(|&x| buffer[(x, y)].symbol() == "n").unwrap();
+            buffer[(x, y)].clone()
+        };
+        let none = drawn(Colors::None);
+        let cell = row(&none);
+        assert!(cell.modifier.contains(Modifier::REVERSED), "{cell:?}");
+        assert!(
+            none.content
+                .iter()
+                .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+        );
+        let ansi = drawn(Colors::Ansi);
+        assert_eq!(row(&ansi).bg, Color::Blue);
+        assert!(
+            ansi.content
+                .iter()
+                .all(|c| !matches!(c.fg, Color::Rgb(..)) && !matches!(c.bg, Color::Rgb(..)))
+        );
+        assert!(matches!(row(&drawn(Colors::Indexed)).bg, Color::Indexed(_)));
+    }
+
+    #[test]
+    fn a_narrow_terminal_shows_the_answers() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let form = Form::new(&spec, &given, &toml::Table::new(), None);
+        let mut screen = Screen::new(vec![form], 0);
+        let mut terminal = Terminal::new(TestBackend::new(40, 14)).unwrap();
+        let pages = [page(&spec)];
+        terminal
+            .draw(|f| draw(f, &context(), &pages, &mut screen))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let text = (0..14)
+            .map(|y| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!text.contains("DEFAULT"), "{text}");
+        assert!(text.contains("QUESTION  ANSWER"), "{text}");
+        assert!(text.contains("Jane Doe"), "{text}");
     }
 
     #[test]
