@@ -138,19 +138,14 @@ const INFO: u16 = 30;
 fn info(frame: &mut Frame, area: Rect, page: &Page, form: &Form) {
     let shown = form.visible();
     let questions = shown.iter().filter(|&&i| !form.is_folder(i)).count();
-    let version = match (&page.from, &page.version) {
-        (Some(from), Some(to)) => Line::from(vec![
+    let to = page.version.as_deref().unwrap_or("no release").to_owned();
+    let version = match &page.from {
+        Some(from) => Line::from(vec![
             Span::styled(from.clone(), fg(DIM)),
             Span::styled(" → ", fg(PINK)),
-            Span::styled(to.clone(), fg(TEAL).add_modifier(Modifier::BOLD)),
+            Span::styled(to, fg(TEAL).add_modifier(Modifier::BOLD)),
         ]),
-        (_, Some(version)) => Line::styled(version.clone(), fg(TEAL)),
-        (Some(from), None) => Line::from(vec![
-            Span::styled(from.clone(), fg(DIM)),
-            Span::styled(" → ", fg(PINK)),
-            Span::styled("no release", fg(TEAL)),
-        ]),
-        (None, None) => Line::styled("no release", fg(DIM)),
+        None => Line::styled(to, fg(TEAL)),
     };
     let what = if page.new {
         "new questions"
