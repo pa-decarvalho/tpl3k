@@ -313,6 +313,15 @@ A full example: [Several templates](several-templates.md).
   `tojson`: `run = {{ commands | tojson }}` gives `run = ["make", "echo \"ok\""]`.
   As in Jinja, `<`, `>`, `&` and `'` are written `\u003c`...: the same text
   once read. In TOML, not for a table: JSON's `{"a": 1}` is not TOML.
+- The filters are [MiniJinja's](https://docs.rs/minijinja/latest/minijinja/filters/)
+  (Jinja2's but `center`, `filesizeformat`, `forceescape`, `random`,
+  `striptags`, `truncate`, `urlize`, `wordcount`, `wordwrap`, `xmlattr`), with
+  `tojson` and `urlencode`. Python's methods work as in a Copier template:
+  `{{ url.rstrip('/') }}`, `.startswith()`, `.split()`, `.items()`; as in
+  Jinja2, `{{ cfg.get('port') }}` without such a key writes `None`: give it a
+  default, `.get('port', 8080)`. Nothing
+  that changes from one render to the next (`random`, today's date): a sync
+  renders a file's last version again to merge it.
 - File and folder names are always rendered: `src/{{ package_name }}/`.
 - `[files."<source path>"]`: `when` (generated only when it gives true),
   `for` (see below) and `strategy` (see [Strategies](project.md#strategies)).

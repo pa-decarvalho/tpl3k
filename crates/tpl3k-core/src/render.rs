@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use minijinja::syntax::SyntaxConfig;
-use minijinja::value::{Kwargs, Serde, Value};
+use minijinja::value::{Kwargs, Serde, Value, ValueKind};
 use minijinja::{Environment, ErrorKind, UndefinedBehavior};
 
 use crate::Error;
@@ -436,6 +436,15 @@ fn env_for(spec: &TemplateSpec) -> Environment<'static> {
 fn env() -> Environment<'static> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Strict);
+    // Python's string, list and dict methods (`.rstrip('/')`, `.items()`), as Copier's templates
+    // use them (#119).
+    // A typo in an argument is an error: pycompat takes it as no argument.
+    env.set_unknown_method_callback(|state, value, method, args| {
+        if args.iter().any(Value::is_undefined) {
+            return Err(ErrorKind::UndefinedError.into());
+        }
+        minijinja_contrib::pycompat::unknown_method_callback(state, value, method, args)
+    });
     // By its name, MiniJinja would quote what an included `.yml` or `.json` prints: never.
     env.set_auto_escape_callback(|_| minijinja::AutoEscape::None);
     env.set_syntax(
@@ -454,6 +463,22 @@ fn env() -> Environment<'static> {
             minijinja::filters::tojson(value, indent, args)
         },
     );
+    // `urlencode` too: an empty text for a typo (#119).
+    env.add_filter("urlencode", |value: &Value| {
+        // In a table's values too: `{'q': qerry}` would drop the parameter.
+        let inner: Vec<Value> = match value.kind() {
+            ValueKind::Map => value
+                .try_iter()?
+                .map(|k| value.get_item(&k).unwrap_or_default())
+                .collect(),
+            ValueKind::Seq => value.try_iter()?.collect(),
+            _ => Vec::new(),
+        };
+        if value.is_undefined() || inner.iter().any(Value::is_undefined) {
+            return Err(ErrorKind::UndefinedError.into());
+        }
+        minijinja::filters::urlencode(value)
+    });
     env
 }
 
@@ -1007,6 +1032,27 @@ error = "a tool is there twice"
         // A typo is an error, as everywhere else.
         let r = paths("", &[("x.j2", "{{ nope | tojson }}")]);
         assert!(matches!(r, Err(Error::Render { .. })), "{r:?}");
+    }
+
+    #[test]
+    fn python_methods_and_urlencode_as_copier_templates_use_them() {
+        let body = "{{ 'https://x/'.rstrip('/') }} {{ 'a-b'.split('-') | join('+') }} \
+                    {{ 'Ab'.lower().startswith('a') }} {{ 'a b&c' | urlencode }} \
+                    {% for k, v in {'k': 1}.items() %}{{ k }}={{ v }}{% endfor %}";
+        let out = paths("", &[("x.j2", body)]).unwrap();
+        assert_eq!(out[0].1, "https://x a+b True a%20b%26c k=1");
+        // A typo is an error, in a method or a filter too.
+        let typos = [
+            "{{ nope.rstrip('/') }}",
+            "{{ 'a'.rstrip(nope) }}",
+            "{{ nope | urlencode }}",
+            "{{ {'q': nope} | urlencode }}",
+            "{{ 'a'.nope() }}",
+        ];
+        for typo in typos {
+            let r = paths("", &[("x.j2", typo)]);
+            assert!(matches!(r, Err(Error::Render { .. })), "{typo}: {r:?}");
+        }
     }
 
     #[test]
