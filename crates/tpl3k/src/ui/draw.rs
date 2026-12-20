@@ -236,6 +236,8 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, new: bool) {
     let mut columns = widths(form).map(Constraint::Length).to_vec();
     columns.truncate(shown_columns);
     if shown_columns == 3 {
+        // A long name leaves half the room to the answers.
+        columns[1] = Constraint::Length(widths(form)[1].min(area.width / 2));
         columns[2] = Constraint::Min(0);
     }
     let selected = if form.focus == Focus::Table {
@@ -515,8 +517,9 @@ impl Colors {
             Self::None
         } else if cfg!(windows)
             || matches!(set("COLORTERM").as_deref(), Some("truecolor" | "24bit"))
+            || set("TERM").is_some_and(|t| t.ends_with("-direct"))
         {
-            // Windows' terminals have RGB without saying so.
+            // Windows' terminals have RGB without saying so; `xterm-direct` says it in TERM.
             Self::Rgb
         } else if set("TERM").is_some_and(|t| t.contains("256")) {
             Self::Indexed
@@ -539,28 +542,23 @@ pub fn paint(buffer: &mut Buffer, colors: Colors) {
             }
             (cell.fg, cell.bg) = (Color::Reset, Color::Reset);
         } else {
-            (cell.fg, cell.bg) = (fewer(cell.fg, colors, false), fewer(cell.bg, colors, true));
+            (cell.fg, cell.bg) = (fewer(cell.fg, colors), fewer(cell.bg, colors));
         }
     }
 }
 
 /// An RGB colour in the 256 or the 16 colours.
-fn fewer(c: Color, colors: Colors, background: bool) -> Color {
+fn fewer(c: Color, colors: Colors) -> Color {
     let Color::Rgb(r, g, b) = c else { return c };
     if colors == Colors::Indexed {
-        return Color::Indexed(indexed(r, g, b));
+        // The popup a grey lighter than the screen, which is 233 as it.
+        return Color::Indexed(if c == POPUP { 235 } else { indexed(r, g, b) });
     }
-    // The theme's own, chosen so that each stays apart; the terminal's background as ours.
+    // The theme's own, chosen so that each stays apart, on black: a light terminal's white
+    // would hide the light text.
     let named = [
-        (
-            BG,
-            if background {
-                Color::Reset
-            } else {
-                Color::Black
-            },
-        ),
-        (POPUP, Color::Reset),
+        (BG, Color::Black),
+        (POPUP, Color::Black),
         (CHROME, Color::White),
         (SILVER, Color::Gray),
         (DIM, Color::DarkGray),
@@ -802,6 +800,7 @@ default = []
             );
             assert_eq!(env(&[("TERM", "xterm-256color")]), Colors::Indexed);
             assert_eq!(env(&[("TERM", "xterm")]), Colors::Ansi);
+            assert_eq!(env(&[("TERM", "xterm-direct")]), Colors::Rgb);
         }
         assert_eq!(indexed(0, 0, 0), 16);
         assert_eq!(indexed(255, 255, 255), 231);
