@@ -99,6 +99,7 @@ be rendered again, so your changes would conflict with the template's.
 | --- | --- |
 | `string` | text; `validate` is a regex it must match |
 | `int` | a whole number |
+| `float` | a number, `0.5`; a whole number is taken too, `1` as `1.0` (since tpl3k 0.16) |
 | `bool` | `true` or `false` |
 | `choice` | one of `choices` |
 | `multichoice` | a list of `choices` |

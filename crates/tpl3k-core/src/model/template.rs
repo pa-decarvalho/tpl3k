@@ -174,6 +174,8 @@ pub struct Question {
 pub enum QuestionType {
     String,
     Int,
+    /// A decimal number (#199): a whole number is taken too.
+    Float,
     Bool,
     Choice,
     Multichoice,
@@ -396,6 +398,8 @@ impl TemplateSpec {
         })?;
         for (name, q) in &mut spec.questions {
             q.split_labels().map_err(|e| question(name, &e))?;
+            // A `float`'s `default = 1` as the answers take it, `1.0`: compared alike.
+            q.default = q.default.take().map(|d| crate::resolve::normalize(q, d));
         }
         for (name, q) in &spec.questions {
             if matches!(q.kind, QuestionType::Choice | QuestionType::Multichoice)

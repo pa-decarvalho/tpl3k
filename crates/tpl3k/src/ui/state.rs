@@ -251,8 +251,9 @@ impl<'a> Form<'a> {
                 }
                 (true, None) => self.given.get(name).cloned().or_else(|| q.default.clone()),
             };
+            // As a sync sees it (`resolve_answers`): `"0.5"` from an `--answer` is a number.
             if let Some(value) = value {
-                answers.insert(name.clone(), value);
+                answers.insert(name.clone(), tpl3k_core::resolve::normalize(q, value));
             }
         }
         shown
@@ -266,7 +267,10 @@ impl<'a> Form<'a> {
             if let Err(why) = check(f, self.is_folder(i), &f.value) {
                 self.table.select(Some(row));
                 self.focus = Focus::Table;
-                if matches!(f.q.kind, QuestionType::String | QuestionType::Int) {
+                if matches!(
+                    f.q.kind,
+                    QuestionType::String | QuestionType::Int | QuestionType::Float
+                ) {
                     self.mode = Mode::Edit {
                         text: editor(&plain(&f.value)),
                         error: Some(why),
@@ -441,7 +445,7 @@ impl<'a> Form<'a> {
                     typing: None,
                 };
             }
-            (QuestionType::String | QuestionType::Int, KeyCode::Enter) => {
+            (QuestionType::String | QuestionType::Int | QuestionType::Float, KeyCode::Enter) => {
                 self.mode = Mode::Edit {
                     text: editor(&plain(&f.value)),
                     error: None,
@@ -616,6 +620,7 @@ fn empty(q: &Question) -> toml::Value {
     match q.kind {
         QuestionType::String => "".into(),
         QuestionType::Int => 0.into(),
+        QuestionType::Float => 0.0.into(),
         QuestionType::Bool => false.into(),
         QuestionType::Choice => q.choices[0].clone(),
         QuestionType::Multichoice | QuestionType::List => toml::Value::Array(vec![]),
@@ -629,12 +634,18 @@ pub fn plain(v: &toml::Value) -> String {
 
 /// A typed text as an answer, checked as a sync checks it (`validate`).
 fn parse(f: &Field, folder: bool, text: &str) -> Result<toml::Value, String> {
-    let value = if f.q.kind == QuestionType::Int {
-        let n = text.trim().parse::<i64>();
-        n.map_err(|_| format!("{:?} is not a whole number", text.trim()))?
-            .into()
-    } else {
-        text.into()
+    let value = match f.q.kind {
+        QuestionType::Int => {
+            let n = text.trim().parse::<i64>();
+            n.map_err(|_| format!("{:?} is not a whole number", text.trim()))?
+                .into()
+        }
+        QuestionType::Float => {
+            let n = text.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+            n.ok_or_else(|| format!("{:?} is not a number", text.trim()))?
+                .into()
+        }
+        _ => text.into(),
     };
     check(f, folder, &value)?;
     Ok(value)
@@ -644,7 +655,9 @@ fn parse(f: &Field, folder: bool, text: &str) -> Result<toml::Value, String> {
 /// project.
 fn check(f: &Field, folder: bool, value: &toml::Value) -> Result<(), String> {
     if !folder {
-        return tpl3k_core::resolve::check(f.name, f.q, value).map_err(|e| e.to_string());
+        // `"0.5"` from an `--answer` as a sync takes it.
+        let value = tpl3k_core::resolve::normalize(f.q, value.clone());
+        return tpl3k_core::resolve::check(f.name, f.q, &value).map_err(|e| e.to_string());
     }
     let path = plain(value);
     let dir = std::path::Path::new(&path);
@@ -823,6 +836,27 @@ default = {}
             &[KeyCode::Backspace, KeyCode::Char('8'), KeyCode::Enter],
         );
         assert_eq!(form.answers().get("size"), Some(&8.into()));
+    }
+
+    #[test]
+    fn a_float_refuses_a_word() {
+        let spec = "[template]\nname = \"t\"\n[questions.ratio]\ntype = \"float\"\ndefault = 1\n";
+        let spec = TemplateSpec::parse(spec).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given, &toml::Table::new(), None);
+        // Its whole-number default passes as it is.
+        assert_eq!(form.generate(), Outcome::Generate);
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('x'), KeyCode::Enter],
+        );
+        assert!(
+            matches!(&form.mode, Mode::Edit { error: Some(why), .. } if why.contains("not a number"))
+        );
+        press(&mut form, &[KeyCode::Backspace; 4]);
+        press(&mut form, &typed("0.5"));
+        press(&mut form, &[KeyCode::Enter]);
+        assert_eq!(form.answers().get("ratio"), Some(&0.5.into()));
     }
 
     #[test]

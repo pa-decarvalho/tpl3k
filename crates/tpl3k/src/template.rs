@@ -7,6 +7,7 @@ use std::path::Path;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use inquire::validator::Validation;
 use inquire::{Confirm, CustomType, Editor, MultiSelect, Select, Text};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{self, FileEntry, Question, QuestionType, TemplateSpec, Tree};
@@ -225,6 +226,20 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
         QuestionType::Int => {
             let mut prompt = CustomType::<i64>::new(name).with_help_message(help);
             if let Some(n) = default.and_then(toml::Value::as_integer) {
+                prompt = prompt.with_default(n);
+            }
+            answered(name, prompt.prompt())?.into()
+        }
+        QuestionType::Float => {
+            // `inf` and `NaN` read as numbers: asked again, as a word is.
+            let finite = |n: &f64| match n.is_finite() {
+                true => Ok(Validation::Valid),
+                false => Ok(Validation::Invalid("a finite number".into())),
+            };
+            let mut prompt = CustomType::<f64>::new(name)
+                .with_help_message(help)
+                .with_validator(finite);
+            if let Some(n) = default.and_then(toml::Value::as_float) {
                 prompt = prompt.with_default(n);
             }
             answered(name, prompt.prompt())?.into()
