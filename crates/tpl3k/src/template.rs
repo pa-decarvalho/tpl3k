@@ -197,7 +197,8 @@ fn set_executable(_: &fs::File) -> io::Result<()> {
 }
 
 /// Asks one question in the terminal, its default filled in; `None` without a terminal, on
-/// Esc, or for a `table` question (it must come from the manifest). Ctrl-C stops tpl3k.
+/// Esc, or for a `table` question without fields (it must come from the manifest). Ctrl-C
+/// stops tpl3k.
 pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
     if !io::stdin().is_terminal() || INTERRUPTED.load(Ordering::Relaxed) {
         return None;
@@ -207,7 +208,31 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
     let default = q.default.as_ref();
     let text = default.and_then(toml::Value::as_str).unwrap_or("");
     let index = |v: &toml::Value| q.choices.iter().position(|c| c == v);
+    // Each field asked, `name.field`; `None` when one is not answered.
+    let fields = || {
+        let fields = q
+            .fields
+            .iter()
+            .map(|(key, field)| Some((key.clone(), ask(&format!("{name}.{key}"), field)?)));
+        fields
+            .collect::<Option<toml::Table>>()
+            .map(toml::Value::Table)
+    };
     let value = match q.kind {
+        QuestionType::Table if !q.fields.is_empty() => fields()?,
+        // The items one by one, until no other is wanted.
+        QuestionType::List if !q.fields.is_empty() => {
+            let mut items = Vec::new();
+            loop {
+                let message = format!("{name}: add item {}?", items.len() + 1);
+                let more = Confirm::new(&message).with_default(items.is_empty());
+                if !answered(name, more.prompt())? {
+                    break;
+                }
+                items.push(fields()?);
+            }
+            toml::Value::Array(items)
+        }
         QuestionType::String if q.multiline => {
             let prompt = Editor::new(name).with_help_message(help);
             // The newline an editor ends a file with is not part of the answer.

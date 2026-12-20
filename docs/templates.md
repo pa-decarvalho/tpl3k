@@ -104,7 +104,7 @@ be rendered again, so your changes would conflict with the template's.
 | `choice` | one of `choices` |
 | `multichoice` | a list of `choices` |
 | `list` | a list of texts |
-| `table` | a TOML table, never asked: given in the project's manifest |
+| `table` | a TOML table: of its `fields`, asked; without, never asked: given in the project's manifest |
 
 The defaults are checked as the answers are, when the template loads.
 
@@ -153,6 +153,54 @@ next to the values.
 Set `min_tool_version = "0.14"`: an older `tpl3k` takes the whole table as
 the answer, without an error, and the files compare it with `"gitlab"` in
 vain.
+
+### Tables and lists of tables
+
+A `table` with `fields` is asked field by field; each field is a question of
+its own (`type`, `default`, `validate`, `help`, `choices`...), but a table,
+`fields` or a `when`. The table's default is its fields' defaults:
+
+```toml
+[questions.db]
+type = "table"
+help = "The database"
+
+[questions.db.fields.host]
+type = "string"
+default = "localhost"
+
+[questions.db.fields.port]
+type = "int"
+default = 5432
+```
+
+A `list` with `fields` is a list of such tables, as many as the user adds:
+
+```toml
+[questions.services]
+type = "list"
+default = []
+
+[questions.services.fields.name]
+type = "string"
+validate = "^[a-z]+$"
+
+[questions.services.fields.port]
+type = "int"
+default = 8080
+```
+
+```jinja
+{{ db.host }}:{{ db.port }}
+{% for s in services %}{{ s.name }} on {{ s.port }}
+{% endfor %}
+```
+
+In the questions' screen, Enter on the row opens the fields as a table of
+their own, Tab when done; a list shows one row per item, `a` adds one, Enter
+opens it. In the manifest, `db = { host = "localhost", port = 6543 }`; a
+field left out takes its default. Set `min_tool_version = "0.16"`: an older
+`tpl3k` refuses `fields`.
 
 ### A question only on a condition
 

@@ -16,7 +16,7 @@ pub struct TemplateSpec {
     pub template: TemplateInfo,
     /// In declaration order: the order of the questions.
     #[serde(default)]
-    pub questions: IndexMap<String, Question>,
+    pub questions: Questions,
     /// Values never asked, in declaration order: a text may use the answers and the values
     /// before it.
     #[serde(default)]
@@ -110,6 +110,88 @@ impl Question {
             .map_or_else(|| choice.to_string(), str::to_owned)
     }
 
+    /// A table the screen never asks: given in the project's manifest.
+    pub fn is_free_table(&self) -> bool {
+        self.kind == QuestionType::Table && self.fields.is_empty()
+    }
+
+    /// Its labels split, its default as the answers take it, and its fields' too; a table
+    /// with fields takes theirs as its default, when each has one.
+    fn prepare(&mut self) -> Result<(), String> {
+        self.split_labels()?;
+        for (name, field) in &mut self.fields {
+            field
+                .prepare()
+                .map_err(|e| format!("field {name:?}: {e}"))?;
+        }
+        if self.kind == QuestionType::Table && !self.fields.is_empty() {
+            if self.default.is_some() {
+                return Err("a table with fields takes its default from theirs".into());
+            }
+            let defaults = self
+                .fields
+                .iter()
+                .map(|(k, f)| Some((k.clone(), f.default.clone()?)));
+            self.default = defaults
+                .collect::<Option<toml::Table>>()
+                .map(toml::Value::Table);
+        }
+        // A `float`'s `default = 1` as the answers take it, `1.0`: compared alike.
+        self.default = self
+            .default
+            .take()
+            .map(|d| crate::resolve::normalize(self, d));
+        Ok(())
+    }
+
+    /// What a question cannot hold; `field`: one of a table's or a list's fields.
+    fn mistake(&self, field: bool) -> Option<String> {
+        let (table, list) = (QuestionType::Table, QuestionType::List);
+        if matches!(self.kind, QuestionType::Choice | QuestionType::Multichoice)
+            && self.choices.is_empty()
+        {
+            return Some("no choices".into());
+        }
+        if self.kind != QuestionType::String && (self.placeholder.is_some() || self.multiline) {
+            return Some("placeholder and multiline are for a string".into());
+        }
+        // The editor shows no placeholder: it would be lost without a word.
+        if self.placeholder.is_some() && self.multiline {
+            return Some("placeholder or multiline, not both".into());
+        }
+        if !self.fields.is_empty() && ![table, list].contains(&self.kind) {
+            return Some("fields are for a table or a list".into());
+        }
+        // ponytail: one level; a table in a table, when a template needs one.
+        if field && (self.kind == table || !self.fields.is_empty() || self.when.is_some()) {
+            return Some("a field is no table, has no fields and no `when`".into());
+        }
+        // Two rows shown alike: which is which? Without labels, as before: [1, "1"] is
+        // picked by index.
+        if self.labels.iter().any(Option::is_some) {
+            let shown: BTreeSet<String> = (0..self.choices.len()).map(|i| self.label(i)).collect();
+            if shown.len() < self.choices.len() {
+                return Some("two choices are shown the same".into());
+            }
+        }
+        if let Some(re) = &self.validate
+            && let Err(e) = regex::Regex::new(re)
+        {
+            return Some(e.to_string());
+        }
+        if let Some(when) = &self.when
+            && let Err(e) = crate::render::check_syntax(when)
+        {
+            return Some(e.to_string());
+        }
+        for (name, f) in &self.fields {
+            if let Some(why) = f.mistake(true) {
+                return Some(format!("field {name:?}: {why}"));
+            }
+        }
+        None
+    }
+
     /// `{ value = …, label = "…" }` in `choices`: the value stays there, the label goes to
     /// `labels`.
     fn split_labels(&mut self) -> Result<(), String> {
@@ -167,7 +249,14 @@ pub struct Question {
     pub multiline: bool,
     /// Rendered with the answers before it: the question is asked only when it gives `true`.
     pub when: Option<String>,
+    /// A `table`'s keys, or each item's of a `list` (a list of tables): each a question
+    /// (#232). A table without them is never asked.
+    #[serde(default)]
+    pub fields: Questions,
 }
+
+/// Questions by name, in the template's order.
+pub type Questions = IndexMap<String, Question>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -397,39 +486,11 @@ impl TemplateSpec {
             ))
         })?;
         for (name, q) in &mut spec.questions {
-            q.split_labels().map_err(|e| question(name, &e))?;
-            // A `float`'s `default = 1` as the answers take it, `1.0`: compared alike.
-            q.default = q.default.take().map(|d| crate::resolve::normalize(q, d));
+            q.prepare().map_err(|e| question(name, &e))?;
         }
         for (name, q) in &spec.questions {
-            if matches!(q.kind, QuestionType::Choice | QuestionType::Multichoice)
-                && q.choices.is_empty()
-            {
-                return Err(question(name, &"no choices"));
-            }
-            if q.kind != QuestionType::String && (q.placeholder.is_some() || q.multiline) {
-                return Err(question(
-                    name,
-                    &"placeholder and multiline are for a string",
-                ));
-            }
-            // The editor shows no placeholder: it would be lost without a word.
-            if q.placeholder.is_some() && q.multiline {
-                return Err(question(name, &"placeholder or multiline, not both"));
-            }
-            // Two rows shown alike: which is which? Without labels, as before: [1, "1"] is
-            // picked by index.
-            if q.labels.iter().any(Option::is_some) {
-                let shown: BTreeSet<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
-                if shown.len() < q.choices.len() {
-                    return Err(question(name, &"two choices are shown the same"));
-                }
-            }
-            if let Some(re) = &q.validate {
-                regex::Regex::new(re).map_err(|e| question(name, &e))?;
-            }
-            if let Some(when) = &q.when {
-                crate::render::check_syntax(when).map_err(|e| question(name, &e))?;
+            if let Some(why) = q.mistake(false) {
+                return Err(question(name, &why));
             }
             if let Some(default) = &q.default {
                 crate::resolve::check(name, q, default)

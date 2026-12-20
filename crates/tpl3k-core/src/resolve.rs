@@ -169,6 +169,17 @@ pub fn normalize(q: &Question, value: toml::Value) -> toml::Value {
         // ponytail: a whole number past 2^53 loses its last digits; no template asks for one.
         #[allow(clippy::cast_precision_loss)]
         (QuestionType::Float, toml::Value::Integer(n)) => toml::Value::Float(*n as f64),
+        // A table's fields, a list's items' (#232).
+        (QuestionType::Table, toml::Value::Table(t)) if !q.fields.is_empty() => {
+            toml::Value::Table(fields(q, t))
+        }
+        (QuestionType::List, toml::Value::Array(items)) if !q.fields.is_empty() => {
+            let item = |v: &toml::Value| match v {
+                toml::Value::Table(t) => toml::Value::Table(fields(q, t)),
+                v => v.clone(),
+            };
+            toml::Value::Array(items.iter().map(item).collect())
+        }
         // Read as TOML reads a number: `1_000.5` too.
         (QuestionType::Float, toml::Value::String(s)) => {
             let number = toml::from_str::<toml::Table>(&format!("v = {s}"));
@@ -179,6 +190,37 @@ pub fn normalize(q: &Question, value: toml::Value) -> toml::Value {
         }
         _ => value,
     }
+}
+
+/// A table's values, each as its field takes it, in the fields' order; a field's default
+/// fills a gap. A key of no field stays: `check` refuses it.
+fn fields(q: &Question, table: &toml::Table) -> toml::Table {
+    let known = q.fields.iter().filter_map(|(key, field)| {
+        let value = table.get(key).or(field.default.as_ref())?;
+        Some((key.clone(), normalize(field, value.clone())))
+    });
+    let unknown = table.iter().filter(|(k, _)| !q.fields.contains_key(*k));
+    known
+        .chain(unknown.map(|(k, v)| (k.clone(), v.clone())))
+        .collect()
+}
+
+/// A table of `q`'s fields: each known, each answered, each checked as a question is.
+fn check_fields(name: &str, q: &Question, table: &toml::Table) -> Result<(), Error> {
+    let invalid = |reason: String| Error::InvalidAnswer {
+        name: name.to_owned(),
+        reason,
+    };
+    if let Some(key) = table.keys().find(|k| !q.fields.contains_key(*k)) {
+        return Err(invalid(format!("{key:?} is not one of its fields")));
+    }
+    for (key, field) in &q.fields {
+        let value = table
+            .get(key)
+            .ok_or_else(|| invalid(format!("its field {key:?} has no answer")))?;
+        check(&format!("{name}.{key}"), field, value)?;
+    }
+    Ok(())
 }
 
 pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error> {
@@ -203,6 +245,19 @@ pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error>
     };
     if !ok {
         return invalid(format!("{value} is not a valid {:?}", q.kind));
+    }
+    match value {
+        toml::Value::Table(t) if !q.fields.is_empty() => check_fields(name, q, t)?,
+        toml::Value::Array(items) if !q.fields.is_empty() => {
+            for (i, item) in items.iter().enumerate() {
+                let at = format!("{name}[{i}]");
+                match item {
+                    toml::Value::Table(t) => check_fields(&at, q, t)?,
+                    v => return invalid(format!("{at}: {v} is not a table")),
+                }
+            }
+        }
+        _ => {}
     }
     if let (Some(re), Some(s)) = (&q.validate, value.as_str()) {
         // Checked by TemplateSpec::parse.
@@ -375,6 +430,66 @@ default = ["a"]
         }
         let bad = "[template]\nname = \"t\"\n[questions.r]\ntype = \"float\"\ndefault = \"x\"\n";
         assert!(TemplateSpec::parse(bad).is_err());
+    }
+
+    const FIELDS: &str = r#"
+[template]
+name = "t"
+[questions.db]
+type = "table"
+[questions.db.fields.host]
+type = "string"
+default = "localhost"
+[questions.db.fields.port]
+type = "int"
+default = 5432
+[questions.services]
+type = "list"
+default = []
+[questions.services.fields.name]
+type = "string"
+validate = "^[a-z]+$"
+[questions.services.fields.ratio]
+type = "float"
+default = 1
+"#;
+
+    #[test]
+    fn a_table_s_fields_and_a_list_of_tables() {
+        let spec = TemplateSpec::parse(FIELDS).unwrap();
+        // A table takes its fields' defaults as its own.
+        let db: toml::Table = "host = \"localhost\"\nport = 5432".parse().unwrap();
+        assert_eq!(spec.questions["db"].default, Some(toml::Value::Table(db)));
+        let none = |_: &str, _: &Question| None;
+        let resolve =
+            |answers: &str| resolve_answers(&spec, &table(answers), &table(""), false, none);
+        // A field's default fills its gap; a float's whole number is a float.
+        let r = resolve("db = { port = 1 }\nservices = [{ name = \"web\" }]").unwrap();
+        assert_eq!(r["db"]["host"].as_str(), Some("localhost"));
+        assert_eq!(r["services"][0]["ratio"], toml::Value::Float(1.0));
+        for bad in [
+            "db = { user = \"x\" }",
+            "db = { port = \"x\" }",
+            "services = [\"web\"]",
+            "services = [{ name = \"Web\" }]",
+            "services = [{ ratio = 2 }]",
+        ] {
+            assert!(
+                matches!(resolve(bad), Err(Error::InvalidAnswer { .. })),
+                "{bad}"
+            );
+        }
+        let question = "[template]\nname = \"t\"\n[questions.x]\n";
+        for bad in [
+            "type = \"string\"\n[questions.x.fields.a]\ntype = \"int\"\n",
+            "type = \"table\"\n[questions.x.fields.a]\ntype = \"table\"\n",
+            "type = \"table\"\n[questions.x.fields.a]\ntype = \"int\"\nwhen = \"true\"\n",
+            "type = \"table\"\ndefault = {}\n[questions.x.fields.a]\ntype = \"int\"\n",
+            "type = \"table\"\n[questions.x.fields.a]\ntype = \"int\"\ndefault = \"x\"\n",
+        ] {
+            let r = TemplateSpec::parse(&format!("{question}{bad}"));
+            assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{bad}");
+        }
     }
 
     #[test]

@@ -127,5 +127,6 @@ pub(crate) fn folder_question(folder: &str) -> Question {
         placeholder: None,
         multiline: false,
         when: None,
+        fields: Default::default(),
     }
 }
