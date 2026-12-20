@@ -1,5 +1,5 @@
 # `mise run vhs:demo` makes upgrade.gif: tpl3k upgrade of a layer from 1.0.0 to its latest
-# release, its new question in the screen.
+# release, its new question in the screen; the project's other layer in its own tab.
 Output docs/assets/upgrade.gif
 Require tpl3k
 
@@ -21,10 +21,14 @@ Enter
 Wait+Line@120s /^\$\s*$/
 Show
 
-Type "tpl3k --trust upgrade tpl3k-template-example-ci --latest"
+Type "tpl3k --trust upgrade --latest"
 Sleep 500ms
 Enter
 Wait+Screen@60s /QUESTIONS/
+Sleep 2s
+
+# Every layer in its tab: Tab to the CI one.
+Tab
 Sleep 1s
 
 # lint, the question 1.1.0 added, under project_name, ci_platform and coverage
