@@ -388,7 +388,8 @@ that still has `[computed]` is refused, with the new name.
 
 ## Try it
 
-Generate a project from it in a scratch folder, its questions in the screen:
+Generate a project from it in an empty scratch folder, its questions in the
+screen (`--trust` when it has [hooks](#hooks) or [migrations](#migrations)):
 
 ```console
 $ tpl3k init ./my-template --project /tmp/out
@@ -458,7 +459,7 @@ after = ["uv run scripts/migrate_config.py"]                # after
 - With conflicts, the `after` commands do not run (they would read the
   markers): tpl3k lists them, to run once the conflicts are resolved.
 - A command that renders to nothing, as a false `{% if %}`, does not run.
-- `diff` lists them; `diff` and `check` run nothing.
+- `diff` lists them and runs nothing, nor does `check`.
 
 They run only for a source the user trusts: see [Trust](#trust).
 
@@ -488,7 +489,7 @@ when = "{{ use_uv }}"  # optional, rendered with the answers
   sync).
 - A hook that fails stops the sync: the files and the lock are written, and
   tpl3k lists the commands left to run by hand. With conflicts, none runs:
-  tpl3k lists them. `diff` lists them; `diff` and `check` run none.
+  tpl3k lists them. `diff` lists them and runs none, nor does `check`.
 
 A `tpl3k` older than hooks refuses the template with "unknown field
 `hooks`": set `min_tool_version` to the release you write it with.

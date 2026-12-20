@@ -155,6 +155,8 @@ fn status_diff_check_and_resolve() {
         out.contains("\"conflicts\": [\n    \"pyproject.toml\"\n  ]"),
         "{out}"
     );
+    let out = tpl3k(d, &["status"]);
+    assert!(out.contains("markers are still in the file"), "{out}");
     // Fixed by hand, its markers gone: closed, no `resolve` step; the sync writes the lock.
     let fixed = "[project]\nname = \"my-app\"\nrequires-python = \">=3.10\"\n";
     fs::write(d.join("pyproject.toml"), fixed).unwrap();
@@ -340,6 +342,7 @@ fn init_adopts_an_existing_project() {
 
     // Our version kept whole: the next sync leaves it alone.
     fs::write(p.join("different"), "mine\n").unwrap();
+    assert_eq!(tpl3k(p, &["sync"]), "resolved  different\n");
     assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
     assert_eq!(read(p, "different"), "mine\n");
 }

@@ -45,6 +45,8 @@ pub struct Prepared {
     pub after: Vec<Run>,
     /// The templates' messages, printed at the end.
     messages: Vec<String>,
+    /// The conflicts fixed by hand since the last sync, closed (`close_fixed`).
+    pub resolved: Vec<String>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -153,22 +155,36 @@ pub fn read_lock(root: &Path) -> Result<(Option<String>, Lock)> {
                 .wrap_err_with(|| format!("cannot read {}", lock_path.display()));
         }
     };
-    let mut lock = text
+    let lock = text
         .as_deref()
         .map(Lock::parse)
         .transpose()?
         .unwrap_or_default();
-    // A conflict fixed by hand (no markers left, no `.tpl3k-new`) is closed: no `resolve` step.
+    Ok((text, lock))
+}
+
+/// Closes each conflict fixed by hand (no markers left, no `.tpl3k-new`): no `resolve` step
+/// (#237). Returns those closed, and why each other one stays open.
+pub fn close_fixed(
+    root: &Path,
+    lock: &mut Lock,
+) -> Result<(Vec<String>, BTreeMap<String, String>)> {
     let open = lock.files.iter().filter(|(_, f)| f.conflict);
     let open: Vec<String> = open.map(|(path, _)| path.clone()).collect();
     let local = read_local(root, open.iter().cloned())?;
+    let (mut closed, mut why) = (Vec::new(), BTreeMap::new());
     for path in open {
         let left = root.join(format!("{path}.tpl3k-new")).exists();
-        // Not fixed yet: it stays open, `status` and `check` say so.
-        let _ =
-            tpl3k_core::plan::resolve(&mut lock, &path, local.get(&path).map(Vec::as_slice), left);
+        let content = local.get(&path).map(Vec::as_slice);
+        match tpl3k_core::plan::resolve(lock, &path, content, left) {
+            Ok(()) => closed.push(path),
+            Err(tpl3k_core::Error::CannotResolve { reason, .. }) => {
+                why.insert(path, reason.to_owned());
+            }
+            Err(e) => return Err(e.into()),
+        }
     }
-    Ok((text, lock))
+    Ok((closed, why))
 }
 
 /// The project's files among `paths`, those that exist.
@@ -233,6 +249,7 @@ pub fn prepare_from(
     let new_project = !manifest_path.exists();
     let root = root(manifest_path);
     let (old_text, mut old) = read_lock(&root)?;
+    let (resolved, _) = close_fixed(&root, &mut old)?;
 
     let layers = &manifest.manifest().layers;
     if let Some(name) = only
@@ -666,6 +683,7 @@ pub fn prepare_from(
         before,
         after,
         messages,
+        resolved,
     })
 }
 
@@ -770,7 +788,13 @@ pub fn sync(
 /// Prints the plan and applies it: the answers asked, the files, the cache and the lock.
 /// Returns whether conflicts were written.
 pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared) -> Result<bool> {
-    print(&prepared.plan);
+    for path in &prepared.resolved {
+        println!("resolved  {path}");
+    }
+    // Only conflicts closed: not "Up to date", the lock is written.
+    if prepared.resolved.is_empty() || !prepared.plan.actions.is_empty() {
+        print(&prepared.plan);
+    }
 
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
     if prepared.rendered.iter().any(|(_, asked)| !asked.is_empty()) {
@@ -865,33 +889,35 @@ fn blob_name(hash: &str) -> &str {
         .expect("checked by Lock::parse")
 }
 
+pub fn print_action(action: &Action) {
+    match action {
+        Action::Write {
+            path,
+            replaces_changes: false,
+            ..
+        } => println!("write     {path}"),
+        Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
+        Action::Merge { path, .. } => println!("merge     {path}"),
+        Action::Delete { path } => println!("delete    {path}"),
+        Action::Move { from, path } => println!("move      {from} -> {path}"),
+        Action::Chmod { path, executable } => {
+            println!(
+                "chmod     {path} ({}x)",
+                if *executable { "+" } else { "-" }
+            )
+        }
+        Action::Conflict { path, reason, .. } | Action::StillOpen { path, reason } => {
+            println!("conflict  {path}: {reason}")
+        }
+        Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
+    }
+}
+
 fn print(plan: &Plan) {
     if plan.actions.is_empty() {
         println!("Up to date.");
     }
-    for action in &plan.actions {
-        match action {
-            Action::Write {
-                path,
-                replaces_changes: false,
-                ..
-            } => println!("write     {path}"),
-            Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
-            Action::Merge { path, .. } => println!("merge     {path}"),
-            Action::Delete { path } => println!("delete    {path}"),
-            Action::Move { from, path } => println!("move      {from} -> {path}"),
-            Action::Chmod { path, executable } => {
-                println!(
-                    "chmod     {path} ({}x)",
-                    if *executable { "+" } else { "-" }
-                )
-            }
-            Action::Conflict { path, reason, .. } | Action::StillOpen { path, reason } => {
-                println!("conflict  {path}: {reason}")
-            }
-            Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
-        }
-    }
+    plan.actions.iter().for_each(print_action);
 }
 
 fn move_file(root: &Path, from: &str, to: &str) -> std::io::Result<()> {

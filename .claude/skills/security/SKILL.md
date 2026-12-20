@@ -33,7 +33,7 @@ the whole repository.
    - **Commands** (migrations, hooks): run only when trusted
      (`--trust` or `trusted_sources`, `trust::allowed`), all checked before
      the first one runs, shown with their environment first; never run by
-     `status`, `check` or a dry run.
+     `status`, `check` or `diff`.
    - **Paths**: every path written or deleted goes through `check_path` or
      its rules: relative, no `..`, no absolute path, no `\` or `:`, not
      under `.tpl3k/`; no write through a symlink of the project.

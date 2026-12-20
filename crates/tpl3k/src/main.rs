@@ -135,7 +135,7 @@ struct AnswerArgs {
     #[arg(long, value_name = "FILE")]
     answers_file: Option<PathBuf>,
     /// Never ask: a missing answer is an error
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_sync")]
     no_input: bool,
 }
 
@@ -272,9 +272,10 @@ fn run(cli: Cli) -> Result<u8> {
             no_sync,
             answers,
         } => {
-            if src.is_empty() && (!answers.answer.is_empty() || answers.answers_file.is_some()) {
+            let given = !answers.answer.is_empty() || answers.answers_file.is_some();
+            if src.is_empty() && (given || answers.no_input) {
                 return Err(miette!(
-                    "--answer and --answers-file answer a template: give its source"
+                    "--answer, --answers-file and --no-input answer a template: give its source"
                 ));
             }
             let src = src

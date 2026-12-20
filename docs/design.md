@@ -63,7 +63,7 @@ the freedom of a command was preferred.
   asks); after, the files and the lock are written, the commands left are
   listed. With conflicts, the `after` commands wait, listed: they would read
   the markers. Only the layers being synced (`sync <name>`) run theirs.
-  `diff` lists the commands; `diff` and `check` never run them.
+  `diff` lists the commands and never runs them, nor does `check`.
 - The trusted prefix is matched on the `src` without `git+`; a `src` with a
   `..` or `.` segment, or `%2e`, is never trusted by the list: Git resolves
   them, and could fetch outside the prefix.
@@ -89,7 +89,7 @@ never fail on one. No message before a sync: the plan already shows what it does
   update; here a sync that changes nothing runs none, so that `tpl3k sync`
   stays cheap to run again.
 - In order, layer by layer, after the migrations' `after` commands, with the
-  same shell, trust, diff, conflict and failure rules; `TPL3K_LAYER` and
+  same shell, trust, conflict and failure rules; `TPL3K_LAYER` and
   `TPL3K_FIRST` in their environment.
 - Trust is checked once the plan says which hooks run: a sync that runs none
   needs none. When migrations run, every hook that may run is checked first
