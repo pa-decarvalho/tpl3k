@@ -95,6 +95,9 @@ pub struct Plan {
     pub composed: Vec<Vec<u8>>,
     /// The files whose path an answer changed, new path to old one.
     pub moved: BTreeMap<String, String>,
+    /// What the caller shows, the plan going on: an `owner` on an exact path that layer does
+    /// not render (#81).
+    pub warnings: Vec<String>,
 }
 
 impl Plan {
@@ -128,7 +131,8 @@ pub fn plan(
     let owners = compile(rules, |r| r.owner.as_deref())?;
     let lists = compile(rules, |r| r.lists)?;
     let rules = compile(rules, |r| r.strategy)?;
-    let composed = compose(&targets, &owners, &rules)?;
+    let mut warnings = Vec::new();
+    let composed = compose(&targets, &owners, &rules, &mut warnings)?;
     // A file an answer moved is planned as if it had always been at its new path.
     let moved = moves(&composed, &targets, &rules, old, &inputs);
     let (mut old, mut local) = (Cow::Borrowed(old), Cow::Borrowed(inputs.local));
@@ -498,6 +502,7 @@ pub fn plan(
         },
         composed: composed_files,
         moved,
+        warnings,
     })
 }
 
@@ -1061,11 +1066,13 @@ fn compile<'r, T>(
 
 /// Each rendered path and the layers that write it, in order: the only one that renders it,
 /// the one the project's last matching `owner` names, or every one when all give it `append`
-/// or all `deep-merge` (docs/design.md, #67).
+/// or all `deep-merge` (docs/design.md, #67). `warnings`: an exact path's `owner` that does not
+/// render it, though only one layer does (its `when` may be false, #81).
 fn compose(
     targets: &[Target],
     owners: &[(&str, GlobMatcher, &str)],
     rules: &[(&str, GlobMatcher, Strategy)],
+    warnings: &mut Vec<String>,
 ) -> Result<BTreeMap<String, Vec<usize>>, Error> {
     let name = |i: usize| targets[i].layer.name.clone();
     let owner_error = |glob: &str, owner: &str, reason| Error::Owner {
@@ -1095,9 +1102,21 @@ fn compose(
             };
             let mismatch = layers.iter().find(|&&i| of(i) != of(layers[0]));
             let writers = match rule {
-                // A glob settles only the paths several layers render; a path named exactly
-                // is checked always.
-                Some((glob, _, owner)) if layers.len() > 1 || glob == path => layers
+                // A path named exactly, one layer renders it, another owns it: said, written.
+                Some((glob, _, owner))
+                    if layers.len() == 1
+                        && glob == path
+                        && targets[layers[0]].layer.name != *owner =>
+                {
+                    warnings.push(format!(
+                        "[files.\"{glob}\"] owner = \"{owner}\": {owner} does not render {path}, \
+                         {} does",
+                        name(layers[0])
+                    ));
+                    Ok(layers)
+                }
+                // A glob settles only the paths several layers render.
+                Some((glob, _, owner)) if layers.len() > 1 => layers
                     .iter()
                     .copied()
                     .find(|&i| targets[i].layer.name == *owner)
@@ -1876,14 +1895,19 @@ mod tests {
             "{err}"
         );
         assert!(w.files.is_empty());
-        // An owner that is not a layer, or that does not render the path it names.
-        for bad in [
-            "[files.shared]\nowner = \"nope\"\n",
-            "[files.a]\nowner = \"py\"\n",
-        ] {
-            let err = sync(&mut w, bad).unwrap_err();
-            assert!(matches!(err, Error::Owner { .. }), "{err}");
-        }
+        // An owner that is not a layer.
+        let err = sync(&mut w, "[files.shared]\nowner = \"nope\"\n").unwrap_err();
+        assert!(matches!(err, Error::Owner { .. }), "{err}");
+        // On an exact path only another layer renders (its `when` false): a warning, that layer
+        // writes it (#81).
+        let both = "[files.shared]\nowner = \"py\"\n[files.a]\nowner = \"py\"\n";
+        let p = sync(&mut w, both).unwrap();
+        assert_eq!(
+            p.warnings,
+            ["[files.\"a\"] owner = \"py\": py does not render a, base does"]
+        );
+        assert_eq!(p.lock.files["a"].owners, ["base"]);
+        w = World::default();
 
         // A path the project ignores is no collision.
         let p = sync(&mut w, "[files.shared]\nstrategy = \"ignore\"\n").unwrap();

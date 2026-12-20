@@ -825,6 +825,9 @@ pub fn prepare_from(
         layer: only,
     };
     let plan = plan::plan(targets, &manifest.manifest().files, &old, inputs)?;
+    for warning in &plan.warnings {
+        eprintln!("warning: {warning}");
+    }
     // The hooks of the layers the sync writes, or generates the first time.
     let changed = changed_layers(&plan, &old);
     let hooks: Vec<_> = hooks

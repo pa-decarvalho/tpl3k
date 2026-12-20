@@ -41,7 +41,9 @@ the project gives the file to one of them.
 owner = "python"   # only this layer writes it; the others' version is dropped
 ```
 
-On a glob, `owner` settles only the paths several layers render. Remove a
+On a glob, `owner` settles only the paths several layers render. On a path
+named exactly that only another layer renders (the owner's `when` is false,
+say), the sync goes on with a warning, and that layer writes it. Remove a
 layer from the manifest and the next sync deletes its files you have not
 changed, and keeps and reports the others. `sync <name>` writes only
 that layer's files. A full example:
