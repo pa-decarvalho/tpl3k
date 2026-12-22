@@ -27,6 +27,7 @@
   ],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
+  "prHourlyLimit": 0,
   "vulnerabilityAlerts": {
     "enabled": false
   },

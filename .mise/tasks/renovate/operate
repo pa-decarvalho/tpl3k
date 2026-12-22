@@ -7,4 +7,6 @@
 # Needs RENOVATE_PLATFORM, RENOVATE_REPOSITORIES and RENOVATE_TOKEN (.github/workflows/operate.yml).
 set -euo pipefail
 export RENOVATE_CONFIG_FILE=.config/renovate.json
+# Renovate hides it from the cargo it runs, which would be the machine's default one.
+export RENOVATE_CUSTOM_ENV_VARIABLES="{\"RUSTUP_TOOLCHAIN\": \"$RUSTUP_TOOLCHAIN\"}"
 renovate
