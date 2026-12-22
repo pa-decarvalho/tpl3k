@@ -130,8 +130,9 @@ Dependabot), on every pull request; cargo-deny also weekly, so a
 vulnerability published after a release fails a run. GitHub emails who last
 changed the cron line, and turns the schedule off after 60 days without a
 commit; no issue is opened automatically. A yanked crate is an error. cargo-deny alone: it holds cargo-audit's advisories.
-Updates (#184): Renovate opens the version updates (`.github/renovate.json`,
-its GitHub app): the crates, the pinned actions and the tools of
+Updates (#184): Renovate opens the version updates, run by
+`mise run renovate:operate` in `operate.yml` with `.config/renovate.json`, as
+tpl3k-template-base does (no GitHub app; the secret `RENOVATE_TOKEN`): the crates, the pinned actions and the tools of
 `.mise/config.toml`, which Dependabot cannot read; weekly, a PR per kind
 (majors apart), a version taken a week after its release; Renovate's own
 security PRs off. Dependabot keeps only the security

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Runs Renovate: the version updates' pull requests"
+#MISE tools={"node"="24", "npm:renovate"={version="45.45.2", trust_policy_excludes=["@yarnpkg/libzip@3.2.2"], allow_builds=["re2"]}}
+# The tools are here, not in .mise/config.toml: the jobs that release would install Renovate's npm
+# packages. @yarnpkg/libzip 3.2.2 has no npm provenance, which mise refuses: that version only.
+# re2 (Renovate's regexes) builds its binary with an install script.
+# Needs RENOVATE_PLATFORM, RENOVATE_REPOSITORIES and RENOVATE_TOKEN (.github/workflows/operate.yml).
+set -euo pipefail
+export RENOVATE_CONFIG_FILE=.config/renovate.json
+renovate

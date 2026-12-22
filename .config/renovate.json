@@ -1,16 +1,29 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "The version updates, weekly: crates, pinned actions, mise's tools. Dependabot alone opens the security updates (.github/dependabot.yml). Titles are Conventional Commits: PRs are squash-merged with them.",
+  "description": "For `mise run renovate:operate` (RENOVATE_CONFIG_FILE): the version updates of the crates, the pinned actions and mise's tools, weekly (.github/workflows/operate.yml). Dependabot alone opens the security updates (.github/dependabot.yml). Titles are Conventional Commits: PRs are squash-merged with them.",
+  "onboarding": false,
+  "requireConfig": "optional",
   "extends": [
     "config:recommended"
   ],
   "enabledManagers": [
     "cargo",
     "github-actions",
-    "mise"
+    "mise",
+    "custom.regex"
   ],
-  "schedule": [
-    "before 6am on monday"
+  "customManagers": [
+    {
+      "description": "Renovate itself, pinned in its tasks.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.mise/tasks/renovate/[^/]+$/"
+      ],
+      "matchStrings": [
+        "\"npm:(?<depName>renovate)\"=\\{version=\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "npm"
+    }
   ],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
@@ -48,9 +61,10 @@
       "semanticCommitType": "chore"
     },
     {
-      "description": "The tools of .mise/config.toml: not released.",
+      "description": "The tools of .mise/config.toml, and Renovate: not released.",
       "matchManagers": [
-        "mise"
+        "mise",
+        "custom.regex"
       ],
       "groupName": "tools",
       "semanticCommitType": "chore"
