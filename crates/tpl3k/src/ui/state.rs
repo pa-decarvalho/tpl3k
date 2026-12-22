@@ -93,19 +93,23 @@ pub struct Screen<'a> {
 }
 
 impl<'a> Screen<'a> {
-    /// The forms with a row to show; `current`: the page shown first.
+    /// A tab per form, also one with nothing to ask (#248); `current`: the page shown first,
+    /// else the next one with a row.
     pub fn new(forms: Vec<Form<'a>>, current: usize) -> Self {
-        let forms: Vec<_> = forms
-            .into_iter()
-            .enumerate()
-            .filter(|(_, form)| !form.visible().is_empty())
-            .collect();
-        let tab = forms.iter().position(|(page, _)| *page >= current);
+        let forms: Vec<_> = forms.into_iter().enumerate().collect();
+        let tab = forms
+            .iter()
+            .position(|(page, form)| *page >= current && !form.visible().is_empty());
         Self {
             tab: tab.unwrap_or(0),
             tabs: Vec::new(),
             forms,
         }
+    }
+
+    /// Nothing to ask in any tab: no screen.
+    pub fn is_empty(&self) -> bool {
+        self.forms.iter().all(|(_, form)| form.visible().is_empty())
     }
 
     pub fn form(&mut self) -> &mut Form<'a> {
@@ -258,6 +262,10 @@ impl<'a> Form<'a> {
             before: toml::Value::Boolean(false),
         };
         form.settle();
+        // Nothing to ask: the buttons have the focus.
+        if form.visible().is_empty() {
+            form.focus = Focus::Generate;
+        }
         form
     }
 
@@ -462,7 +470,9 @@ impl<'a> Form<'a> {
             }
             (Focus::Generate, KeyCode::Enter | KeyCode::Char(' ')) => return self.generate(),
             (Focus::Cancel, KeyCode::Enter | KeyCode::Char(' ')) => return Outcome::Cancel,
-            (Focus::Generate | Focus::Cancel, KeyCode::Up) => self.focus = Focus::Table,
+            (Focus::Generate | Focus::Cancel, KeyCode::Up) if !self.visible().is_empty() => {
+                self.focus = Focus::Table;
+            }
             (Focus::Table, KeyCode::Up | KeyCode::Char('k')) => self.table.select_previous(),
             (Focus::Table, KeyCode::Down | KeyCode::Char('j')) => {
                 let last = self.visible().len() - 1;

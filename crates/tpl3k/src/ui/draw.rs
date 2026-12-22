@@ -64,6 +64,9 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
         .iter()
         .enumerate()
         .map(|(layer, name)| match asked(layer) {
+            Some(tab) if screen.forms[tab].1.visible().is_empty() => {
+                Line::styled(format!(" {name} ✓ "), fg(SILVER))
+            }
             Some(_) => Line::styled(format!(" {name} "), fg(SILVER)),
             None => Line::styled(format!(" {name} ✓ "), fg(DIM)),
         });
@@ -251,13 +254,23 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, title: &str, done: 
     } else {
         Style::new()
     };
-    let table = Table::new(rows, columns)
-        .header(header)
-        .block(block)
+    let mut table = Table::new(rows, columns).block(block);
+    // Nothing to ask: no header, its line instead (#248).
+    if !shown.is_empty() {
+        table = table.header(header);
+    }
+    let table = table
         .column_spacing(2)
         .row_highlight_style(selected)
         .highlight_symbol(Span::styled("▌", fg(PINK)));
     frame.render_stateful_widget(table, area, &mut form.table);
+    if shown.is_empty() {
+        let line = Span::styled(" No question: nothing to answer", fg(SILVER));
+        frame.render_widget(
+            line,
+            Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 1),
+        );
+    }
     // Inside the border, under the header and its margin.
     form.hits.rows = Rect::new(
         area.x + 1,
@@ -276,8 +289,9 @@ fn keys(form: &Form, tabs: bool, inner: bool) -> Line<'static> {
         } => return keys(table, false, true),
         _ => {}
     }
-    let field = &form.fields[form.current()];
-    let multi = field.q.kind == QuestionType::Multichoice;
+    let field = form.visible().first().map(|_| &form.fields[form.current()]);
+    let multi = field.is_some_and(|f| f.q.kind == QuestionType::Multichoice);
+    let multiline = field.is_some_and(|f| f.q.multiline);
     if form.quitting {
         let line = match form.mode {
             Mode::Browse => " Esc again to quit, your answers lost; any other key to stay",
@@ -292,12 +306,16 @@ fn keys(form: &Form, tabs: bool, inner: bool) -> Line<'static> {
         false => ([("Ctrl-S", "generate"), ("Esc", "quit")], ("Esc", "quit")),
     };
     let browse = [&table[..], layer, &end].concat();
-    let buttons = [("←→", "button"), ("Enter", "press"), ("↑", "questions")];
-    let buttons = [&buttons[..], layer, &[esc]].concat();
+    // Nothing to ask (#248): no questions to go up to.
+    let up: &[_] = match form.visible().is_empty() {
+        true => &[],
+        false => &[("↑", "questions")],
+    };
+    let buttons = [&[("←→", "button"), ("Enter", "press")], up, layer, &[esc]].concat();
     let pairs: &[(&str, &str)] = match (&form.mode, form.focus) {
         (Mode::Browse, Focus::Table) => &browse,
         (Mode::Browse, _) => &buttons,
-        (Mode::Edit { .. }, _) if field.q.multiline => {
+        (Mode::Edit { .. }, _) if multiline => {
             &[("Enter", "done"), ("Ctrl-J", "new line"), ("Esc", "cancel")]
         }
         (Mode::Edit { .. }, _) => &[("Enter", "done"), ("Esc", "cancel")],
@@ -336,6 +354,9 @@ fn keys(form: &Form, tabs: bool, inner: bool) -> Line<'static> {
 }
 
 fn popup(frame: &mut Frame, body: Rect, form: &mut Form) {
+    if matches!(form.mode, Mode::Browse) {
+        return;
+    }
     let field = &form.fields[form.current()];
     let name = field.name;
     let mut lines = vec![Line::styled(help(form), fg(SILVER)), Line::default()];
@@ -498,6 +519,9 @@ fn typed_lines(text: &TextArea, secret: bool) -> Vec<Line<'static>> {
 
 /// The selected row's help; for a folder that holds files, what becomes of them.
 fn help(form: &Form) -> String {
+    if form.visible().is_empty() {
+        return String::new();
+    }
     let i = form.current();
     let field = &form.fields[i];
     let path = plain(&field.value);
@@ -1230,5 +1254,63 @@ default = []
         screen.mouse(click);
         assert_eq!(screen.tab, 0);
         assert_eq!(screen.key(ctrl_s), Outcome::Generate);
+    }
+
+    #[test]
+    fn a_tab_with_nothing_to_ask() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let none = TemplateSpec::parse("[template]\nname = \"python\"\n").unwrap();
+        let given = toml::Table::new();
+        let pages = [
+            Page {
+                layer: 0,
+                ..page(&spec)
+            },
+            page(&none),
+        ];
+        let empty = || Form::new(&none, &given, &toml::Table::new(), None);
+        assert!(Screen::new(vec![empty()], 0).is_empty());
+        // The screen opens on the first tab with a question.
+        let first = Form::new(&spec, &given, &toml::Table::new(), None);
+        assert_eq!(Screen::new(vec![empty(), first], 0).tab, 1);
+        let forms = vec![Form::new(&spec, &given, &toml::Table::new(), None), empty()];
+        let mut screen = Screen::new(forms, 0);
+        assert!(!screen.is_empty());
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        let mut text = |screen: &mut Screen| {
+            terminal
+                .draw(|f| draw(f, &context(), &pages, screen))
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            (0..20)
+                .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+        };
+        let lines = text(&mut screen);
+        assert!(lines[3].contains("base │ python ✓"), "{}", lines.join("\n"));
+        // Its tab opens: a line instead of the table, the buttons' keys.
+        screen.key(KeyEvent::from(KeyCode::Tab));
+        assert_eq!(screen.tab, 1);
+        let lines = text(&mut screen);
+        let all = lines.join("\n");
+        assert!(lines[6].contains("No question: nothing to answer"), "{all}");
+        assert!(!all.contains("TYPE"), "{all}");
+        assert!(all.contains("QUESTIONS · 0/0 SEEN"), "{all}");
+        assert!(lines[19].contains("Enter press  Tab layer"), "{all}");
+        assert!(!lines[19].contains("questions"), "{all}");
+        // No row to go up to; Enter on Generate generates.
+        screen.key(KeyEvent::from(KeyCode::Up));
+        screen.key(KeyEvent::from(KeyCode::Down));
+        assert_eq!(screen.form().focus, Focus::Generate);
+        let ctrl_s = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
+        assert_eq!(screen.key(ctrl_s), Outcome::Generate);
+        assert_eq!(
+            screen.key(KeyEvent::from(KeyCode::Enter)),
+            Outcome::Generate
+        );
+        // Esc twice quits, as in any tab.
+        assert_eq!(screen.key(KeyEvent::from(KeyCode::Esc)), Outcome::Open);
+        assert_eq!(screen.key(KeyEvent::from(KeyCode::Esc)), Outcome::Cancel);
     }
 }
