@@ -10,23 +10,17 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7 # a version a week old: time for a compromised release to be pulled
+      default-days: 7 # zizmor's rule; security updates do not wait
     commit-message:
       prefix: fix
       include: scope
-    groups:
-      crates:
-        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     open-pull-requests-limit: 0
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 7 # zizmor's rule; security updates do not wait
     commit-message:
       prefix: chore
       include: scope
-    groups:
-      actions:
-        patterns: ["*"]

@@ -1,29 +1,57 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "The version updates, weekly: crates, pinned actions, mise's tools. Dependabot only opens the security updates (.github/dependabot.yml). Titles are Conventional Commits: PRs are squash-merged with them.",
-  "extends": ["config:recommended"],
-  "enabledManagers": ["cargo", "github-actions", "mise"],
-  "schedule": ["before 6am on monday"],
+  "description": "The version updates, weekly: crates, pinned actions, mise's tools. Dependabot alone opens the security updates (.github/dependabot.yml). Titles are Conventional Commits: PRs are squash-merged with them.",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "cargo",
+    "github-actions",
+    "mise"
+  ],
+  "schedule": [
+    "before 6am on monday"
+  ],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
   "semanticCommits": "enabled",
   "semanticCommitScope": "deps",
   "packageRules": [
     {
       "description": "The crates ship in the binary: a fix, released.",
-      "matchManagers": ["cargo"],
+      "matchManagers": [
+        "cargo"
+      ],
       "groupName": "crates",
       "semanticCommitType": "fix"
     },
     {
+      "description": "The crates of the tests and the builds only: not released.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchDepTypes": [
+        "dev-dependencies",
+        "build-dependencies"
+      ],
+      "semanticCommitType": "chore"
+    },
+    {
       "description": "The workflows' actions, pinned by commit: not released.",
-      "matchManagers": ["github-actions"],
+      "matchManagers": [
+        "github-actions"
+      ],
       "groupName": "actions",
       "semanticCommitType": "chore"
     },
     {
       "description": "The tools of .mise/config.toml: not released.",
-      "matchManagers": ["mise"],
+      "matchManagers": [
+        "mise"
+      ],
       "groupName": "tools",
       "semanticCommitType": "chore"
     }

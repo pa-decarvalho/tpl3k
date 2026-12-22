@@ -132,8 +132,9 @@ changed the cron line, and turns the schedule off after 60 days without a
 commit; no issue is opened automatically. A yanked crate is an error. cargo-deny alone: it holds cargo-audit's advisories.
 Updates (#184): Renovate opens the version updates (`.github/renovate.json`,
 its GitHub app): the crates, the pinned actions and the tools of
-`.mise/config.toml`, which Dependabot cannot read; weekly, a PR per kind, a
-version taken a week after its release. Dependabot keeps only the security
+`.mise/config.toml`, which Dependabot cannot read; weekly, a PR per kind
+(majors apart), a version taken a week after its release; Renovate's own
+security PRs off. Dependabot keeps only the security
 updates (`open-pull-requests-limit: 0`), as soon as an advisory is out; the
 repository's alerts and security updates are on. The `security` skill reviews tpl3k's own
 rules (trust, paths, sandbox, terminal, secrets); the `review` skill runs it
