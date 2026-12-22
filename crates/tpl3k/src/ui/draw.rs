@@ -254,9 +254,12 @@ fn questions(frame: &mut Frame, area: Rect, form: &mut Form, title: &str, done: 
     } else {
         Style::new()
     };
-    let table = Table::new(rows, columns)
-        .header(header)
-        .block(block)
+    let mut table = Table::new(rows, columns).block(block);
+    // Nothing to ask: no header, its line instead (#248).
+    if !shown.is_empty() {
+        table = table.header(header);
+    }
+    let table = table
         .column_spacing(2)
         .row_highlight_style(selected)
         .highlight_symbol(Span::styled("▌", fg(PINK)));
@@ -1268,6 +1271,9 @@ default = []
         ];
         let empty = || Form::new(&none, &given, &toml::Table::new(), None);
         assert!(Screen::new(vec![empty()], 0).is_empty());
+        // The screen opens on the first tab with a question.
+        let first = Form::new(&spec, &given, &toml::Table::new(), None);
+        assert_eq!(Screen::new(vec![empty(), first], 0).tab, 1);
         let forms = vec![Form::new(&spec, &given, &toml::Table::new(), None), empty()];
         let mut screen = Screen::new(forms, 0);
         assert!(!screen.is_empty());
@@ -1288,7 +1294,8 @@ default = []
         assert_eq!(screen.tab, 1);
         let lines = text(&mut screen);
         let all = lines.join("\n");
-        assert!(all.contains("No question: nothing to answer"), "{all}");
+        assert!(lines[6].contains("No question: nothing to answer"), "{all}");
+        assert!(!all.contains("TYPE"), "{all}");
         assert!(all.contains("QUESTIONS · 0/0 SEEN"), "{all}");
         assert!(lines[19].contains("Enter press  Tab layer"), "{all}");
         assert!(!lines[19].contains("questions"), "{all}");
