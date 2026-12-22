@@ -161,13 +161,14 @@ Since tpl3k 0.16, `init` takes several templates too, the layers in that order, 
 screen (a tab each). An answer without a prefix then goes to `[shared]`, seen
 by every template that asks it; `-a <layer>.<key>=<value>`, or a table named
 as the layer in the file, is that layer's only. With
-[tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci),
-made to go on top of the example:
+[tpl3k-template-base](https://github.com/pa-decarvalho/tpl3k-template-base) and
+[tpl3k-template-python](https://github.com/pa-decarvalho/tpl3k-template-python), made to go on
+top of it:
 
 ```console
-$ tpl3k --trust init gh:pa-decarvalho/tpl3k-template-example \
-    gh:pa-decarvalho/tpl3k-template-example-ci --project my-app \
-    -a project_name=my-app -a tpl3k-template-example-ci.coverage=80
+$ tpl3k init gh:pa-decarvalho/tpl3k-template-base \
+    gh:pa-decarvalho/tpl3k-template-python --project my-app \
+    -a tpl3k-template-base.docs=true
 ```
 
 ![tpl3k init of two templates: the questions' screen, a tab each, then the files written](assets/init.gif)
@@ -191,7 +192,7 @@ $ tpl3k upgrade      # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
 
-![tpl3k upgrade of a project: each layer in its tab, the CI one from 1.0.0 to 1.1.0 with its new question, then its migration](assets/upgrade.gif)
+![tpl3k upgrade of a project: each layer in its tab, base from 0.1.0 to 0.2.0 with its new question](assets/upgrade.gif)
 
 `tpl3k diff` shows what a sync would write, and the commands it would run;
 `tpl3k upgrade --latest` goes past the range, to the newest release.

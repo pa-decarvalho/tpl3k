@@ -17,68 +17,41 @@ Type "cd $(mktemp -d) && export PS1='$ ' && clear"
 Enter
 Show
 
-Type "tpl3k --trust init gh:pa-decarvalho/tpl3k-template-example \"
+Type "tpl3k init gh:pa-decarvalho/tpl3k-template-base \"
 Enter
-Type "  gh:pa-decarvalho/tpl3k-template-example-ci --project my-app -a project_name=my-app"
+Type "  gh:pa-decarvalho/tpl3k-template-python --project my-app"
 Sleep 500ms
 Enter
 Wait+Screen@60s /QUESTIONS/
 Sleep 1s
 
-# description
-Down 2
-Sleep 400ms
-Enter
-Type "A library made by tpl3k"
-Sleep 400ms
-Enter
-Sleep 600ms
-
-# python_version, then use_click
-Down
-Sleep 400ms
-Right
-Sleep 600ms
-Down
-Sleep 400ms
-Enter
-Sleep 600ms
-
-# ruff_rules: two ticked
+# ci: GitHub; stages: release ticked too, its questions then shown
 Down 2
 Sleep 400ms
 Enter
 Sleep 600ms
-Space
-Down
+Down 2
 Sleep 300ms
 Space
 Sleep 600ms
 Enter
 Sleep 800ms
 
-# The second template's tab: the CI platform, the coverage
+# docs, the last question: yes
+Down 5
+Sleep 400ms
+Enter
+Sleep 800ms
+
+# The second template's tab: nothing to ask
 Tab
-Sleep 1.2s
-Enter
-Sleep 600ms
-Down
-Sleep 400ms
-Enter
-Sleep 600ms
-Down
-Sleep 400ms
-Enter
-Backspace 1
-Type "80"
-Enter
-Sleep 1s
+Sleep 2s
 
 Ctrl+S
 Wait+Line@60s /^\$\s*$/
 Sleep 2s
 
-Type "ls -lgoA my-app"
+Type "ls -A my-app"
 Sleep 400ms
 Enter
 Sleep 3s
