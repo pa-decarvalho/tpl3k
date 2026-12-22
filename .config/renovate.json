@@ -1,0 +1,74 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "For `mise run renovate:operate` (RENOVATE_CONFIG_FILE): the version updates of the crates, the pinned actions and mise's tools, weekly (.github/workflows/operate.yml). Dependabot alone opens the security updates (.github/dependabot.yml). Titles are Conventional Commits: PRs are squash-merged with them.",
+  "onboarding": false,
+  "requireConfig": "optional",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "cargo",
+    "github-actions",
+    "mise",
+    "custom.regex"
+  ],
+  "customManagers": [
+    {
+      "description": "Renovate itself, pinned in its tasks.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.mise/tasks/renovate/[^/]+$/"
+      ],
+      "matchStrings": [
+        "\"npm:(?<depName>renovate)\"=\\{version=\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "prHourlyLimit": 0,
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
+  "semanticCommits": "enabled",
+  "semanticCommitScope": "deps",
+  "packageRules": [
+    {
+      "description": "The crates ship in the binary: a fix, released.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "groupName": "crates",
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "The crates of the tests and the builds only: not released.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchDepTypes": [
+        "dev-dependencies",
+        "build-dependencies"
+      ],
+      "semanticCommitType": "chore"
+    },
+    {
+      "description": "The workflows' actions, pinned by commit: not released.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "actions",
+      "semanticCommitType": "chore"
+    },
+    {
+      "description": "The tools of .mise/config.toml, and Renovate: not released.",
+      "matchManagers": [
+        "mise",
+        "custom.regex"
+      ],
+      "groupName": "tools",
+      "semanticCommitType": "chore"
+    }
+  ]
+}

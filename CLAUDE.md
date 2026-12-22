@@ -29,7 +29,7 @@ settle an open decision (label `question`) alone: ask, then note it in
   releases.
 - Tools in `.mise/config.toml`, tasks in `.mise/tasks/<tool>/<stage>`
   (`mise run cargo:lint`); `mise run lint` (rustfmt, Clippy, typos, cargo-deny, zizmor,
-  jactionlint, shellcheck, gitleaks, committed)
+  jactionlint, shellcheck, gitleaks, committed, renovate)
   and `mise run test` before finishing; CI (`.github/workflows/`) runs them
   on every PR.
 - Releases: Releasaurus (`mise run release` on `main`) keeps a release PR

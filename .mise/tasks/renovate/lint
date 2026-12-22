@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Renovate's settings"
+#MISE tools={"node"="24", "npm:renovate"={version="45.45.2", trust_policy_excludes=["@yarnpkg/libzip@3.2.2"], allow_builds=["re2"]}}
+# The tools and their two npm settings: see operate.
+set -euo pipefail
+renovate-config-validator --strict .config/renovate.json
