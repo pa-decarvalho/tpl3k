@@ -1,9 +1,12 @@
-# Updates for the crates and the pinned actions, weekly; the security updates come as soon as
-# an advisory is published. Titles are Conventional Commits: PRs are squash-merged with them.
+# Only the security updates, as soon as an advisory is published: the version updates are
+# Renovate's (.github/renovate.json). Kept for the titles of the security PRs, Conventional
+# Commits: PRs are squash-merged with them. `open-pull-requests-limit: 0` turns the version
+# updates off, not the security ones.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
+    open-pull-requests-limit: 0
     schedule:
       interval: weekly
     cooldown:
@@ -16,6 +19,7 @@ updates:
         patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
+    open-pull-requests-limit: 0
     schedule:
       interval: weekly
     cooldown:
