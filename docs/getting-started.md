@@ -39,7 +39,8 @@ In a terminal, `init` and `add` show every question in one screen, its
 default filled in. Change what you want, then Generate. Several layers
 generated for the first time (a manifest written by hand, or `add` with
 `--no-sync`) are in the same screen, one tab each; Generate checks them all
-and generates them together:
+and generates them together. A template with nothing to ask has its tab
+too, marked `✓`: it shows the template, and the buttons.
 
 | Key | Does |
 | --- | --- |

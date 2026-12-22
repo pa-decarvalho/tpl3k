@@ -73,7 +73,7 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
         let folder = screen.forms.first().and_then(|(_, form)| form.folder());
         Filled { answers, folder }
     };
-    if screen.forms.is_empty() {
+    if screen.is_empty() {
         return Ok(Some(filled(&screen)));
     }
     // The user's theme (#229), read only when the screen opens: a mistake in the config does

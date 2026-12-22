@@ -435,7 +435,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   Shift in most terminals); Ctrl-S generates, Esc twice quits (#222). Every
   layer generated for the first time is in the same screen, one tab each
   (#206): `sync::prepare` reads every template first, then renders the
-  layers in order; Tab, Shift-Tab, `[`, `]` or a click switch tabs, the layers already generated are dimmed. Generate
+  layers in order; Tab, Shift-Tab, `[`, `]` or a click switch tabs, a layer with nothing to ask is marked `✓`. Generate
   checks every tab first; a `[[checks]]` refusal (which may use an earlier
   layer's exports) reopens the screen on that layer's tab, every answer
   typed kept, and an inquire prompt of another layer is not asked again.
@@ -449,7 +449,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   the manifest and `[shared]` neither, and its `when` holds: also one a
   `when` hid until now, which must be answered then. The layer's other
   questions are given what a sync gives them (the template's default, else
-  the lock's answer), not shown. A layer with none has no tab. A
+  the lock's answer), not shown. A layer with none still has its tab, marked
+  `✓`, which says there is nothing to answer beside the template's panel
+  (#248); only the layers a sync leaves out (`sync <name>`) are dimmed. A
   `[[checks]]` refusal of an updated layer ends the sync with its error (the
   screen shows only the new questions, which may not be what it refuses);
   a new layer's reopens the screen on its tab.
