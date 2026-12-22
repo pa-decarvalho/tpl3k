@@ -34,7 +34,7 @@ Several templates can be stacked on one project, as layers, and share variables 
 <img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/init.gif" alt="tpl3k init of two templates: the questions' screen, a tab each, then the files written">
 
 A template to look at or to start from: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
-Two to use together, the GIFs': [tpl3k-template-base](https://github.com/pa-decarvalho/tpl3k-template-base) and [tpl3k-template-python](https://github.com/pa-decarvalho/tpl3k-template-python).
+Two that go together, used in the GIFs: [tpl3k-template-base](https://github.com/pa-decarvalho/tpl3k-template-base) and [tpl3k-template-python](https://github.com/pa-decarvalho/tpl3k-template-python).
 
 ## Install
 
@@ -84,7 +84,7 @@ $ tpl3k --trust upgrade   # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
 
-<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/upgrade.gif" alt="tpl3k upgrade of a project: each layer in its tab, base from 0.1.0 to 0.2.0 with its new question">
+<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/upgrade.gif" alt="tpl3k upgrade of a project: base from 0.1.0 to 0.2.0 with its new question">
 
 A file changed on both sides is merged; overlapping changes are written
 between `<<<<<<< local` and `>>>>>>> template`; a binary file keeps yours,

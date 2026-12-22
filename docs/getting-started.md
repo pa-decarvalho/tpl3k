@@ -163,7 +163,7 @@ by every template that asks it; `-a <layer>.<key>=<value>`, or a table named
 as the layer in the file, is that layer's only. With
 [tpl3k-template-base](https://github.com/pa-decarvalho/tpl3k-template-base) and
 [tpl3k-template-python](https://github.com/pa-decarvalho/tpl3k-template-python), made to go on
-top of it:
+top of base:
 
 ```console
 $ tpl3k init gh:pa-decarvalho/tpl3k-template-base \
@@ -192,7 +192,7 @@ $ tpl3k upgrade      # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
 
-![tpl3k upgrade of a project: each layer in its tab, base from 0.1.0 to 0.2.0 with its new question](assets/upgrade.gif)
+![tpl3k upgrade of a project: base from 0.1.0 to 0.2.0 with its new question](assets/upgrade.gif)
 
 `tpl3k diff` shows what a sync would write, and the commands it would run;
 `tpl3k upgrade --latest` goes past the range, to the newest release.
