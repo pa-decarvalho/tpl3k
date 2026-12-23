@@ -84,6 +84,8 @@ $ tpl3k --trust upgrade   # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
 
+`^0.19.0` stops before 0.20.0: `tpl3k upgrade --latest` goes past the range.
+
 <img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/upgrade.gif" alt="tpl3k upgrade of a project: each layer in its tab, from 0.18.0 to 0.19.0, a new question, then a migration">
 
 A file changed on both sides is merged; overlapping changes are written

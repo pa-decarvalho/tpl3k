@@ -17,7 +17,8 @@ trap 'rm -rf "${DEMO:?}"' EXIT
 export DEMO XDG_CACHE_HOME="$DEMO/cache" XDG_CONFIG_HOME="$DEMO/config"
 export GIT_AUTHOR_NAME=demo GIT_AUTHOR_EMAIL=demo@localhost
 export GIT_COMMITTER_NAME=demo GIT_COMMITTER_EMAIL=demo@localhost
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0=https://github.com/pa-decarvalho/tpl3k.git
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_KEY_1=init.defaultBranch GIT_CONFIG_VALUE_1=main
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_VALUE_0=https://github.com/pa-decarvalho/tpl3k.git
 export GIT_CONFIG_KEY_0="url.file://$DEMO/tpl3k.insteadOf"
 repo=$DEMO/tpl3k
 mkdir -p "$repo" "$DEMO/init"

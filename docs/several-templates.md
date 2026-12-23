@@ -130,6 +130,7 @@ includes:
 
 ## Upgrade
 
-`tpl3k upgrade` takes every template, `tpl3k upgrade ci` only one. Your own
+`tpl3k upgrade` takes every template, `tpl3k upgrade ci` only one
+(`--latest` past the range, as from `^0.19.0` to 0.20.0). Your own
 lines stay: a dependency in `pyproject.toml`, a line of `.gitignore` outside
 the blocks, a job in `.github/workflows/checks.yml`.

@@ -290,31 +290,34 @@ fn replace(dir: &Path, path: &str, from: &str, to: &str) {
     fs::write(dir.join(path), text.replace(from, to)).unwrap();
 }
 
-/// The templates of examples/, by the answers of examples/answers.toml: every file they can
-/// write, then a release of each with the project's own changes.
+/// The templates of examples/, by the answers of examples/answers.toml, then a release of each
+/// with the project's own changes. `ci` in a repository of its own, with its own versions.
 #[test]
 fn the_examples() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let (all, app) = (&d.join("all"), &d.join("app"));
     fs::create_dir(app).unwrap();
-    let tag = |tag: &str| {
-        git(all, &["add", "."]);
-        git(all, &["commit", "-qm", tag]);
-        git(all, &["tag", tag]);
+    let ci = &d.join("ci");
+    let tag = |repo: &Path, tag: &str| {
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-qm", tag]);
+        git(repo, &["tag", tag]);
     };
     copy_dir(Path::new(EXAMPLES), all);
+    copy_dir(&all.join("ci"), ci);
     git(all, &["init", "-q"]);
+    git(ci, &["init", "-q"]);
+    tag(ci, "1.0.0");
     // As before 0.19.0, whose migration moves this script.
     let scripts = all.join("python/template/scripts");
     let rule = |script: &str| format!("[files.\"scripts/{script}.sh\"]");
     let spec = "python/.tpl3k/template.toml";
     fs::rename(scripts.join("start.sh.j2"), scripts.join("run.sh.j2")).unwrap();
     replace(all, spec, &rule("start"), &rule("run"));
-    tag("0.18.0");
+    tag(all, "0.18.0");
 
-    let sources = ["base", "python", "ci"].map(|t| format!("git+../all//{t}"));
-    let sources = sources.each_ref().map(String::as_str);
+    let sources = ["git+../all//base", "git+../all//python", "git+../ci"];
     let answers = all.join("answers.toml");
     let answers = ["--answers-file", answers.to_str().unwrap()];
     // Its commands and its secret: refused without them.
@@ -391,10 +394,12 @@ fn the_examples() {
         "ruff>=0.12",
         "ruff>=0.14",
     );
-    replace(&files("ci"), "pyproject.toml.j2", "cov>=6", "cov>=7");
-    tag("0.19.0");
+    replace(ci, "template/pyproject.toml.j2", "cov>=6", "cov>=7");
+    tag(all, "0.19.0");
+    tag(ci, "1.1.0");
     let outdated = example(&["outdated"]);
     assert!(outdated.contains("(latest 0.19.0)"), "{outdated}");
+    assert!(outdated.contains("ci: 1.0.0 -> 1.1.0"), "{outdated}");
     // From a fresh clone: the bases of the shared files are rebuilt too.
     clone_only(app);
     let out = example(&["upgrade", "--latest"]);
@@ -415,6 +420,38 @@ fn the_examples() {
     assert!(!app.join("scripts/run.sh").exists());
     assert_eq!(example(&["sync"]), "Up to date.\n");
     example(&["check"]);
+}
+
+/// The examples as they come, no question answered, and the names they refuse.
+#[test]
+fn the_examples_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let sources = ["base", "python", "ci"].map(|t| format!("{EXAMPLES}/{t}"));
+    let sources = sources.each_ref().map(String::as_str);
+    let init = |project: &str, name: &str, code: i32| {
+        let answer = format!("project_name={name}");
+        let args = ["--project", project, "-a", &answer, "--no-input"];
+        let args = [&["--trust", "init"][..], &sources, &args].concat();
+        tpl3k_in(d, d, &args, code).1
+    };
+    init("app", "my-app", 0);
+    let app = &d.join("app");
+    let checks = read(app, ".github/workflows/checks.yml");
+    for part in [
+        "python-version: \"3.12\"",
+        "- run: uv run ruff check\n",
+        "- run: uv run pytest --cov\n",
+    ] {
+        assert!(checks.contains(part), "{checks}");
+    }
+    assert!(read(app, "src/my_app/__main__.py").contains("Hello from my-app"));
+    assert!(read(app, "tests/test_my_app.py").starts_with("import my_app\n"));
+    init("one", "a", 0);
+    for name in ["my-app-", "my--app", "pytest", "class"] {
+        let err = init(&format!("bad-{name}"), name, 1);
+        assert!(err.contains("project_name"), "{name}: {err}");
+    }
 }
 
 /// Several templates in one repository, a folder each (#257): one fetch, one version.

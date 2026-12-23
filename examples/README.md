@@ -1,7 +1,8 @@
 # Example templates
 
 Three [tpl3k](https://github.com/pa-decarvalho/tpl3k) templates that go
-together, one folder each. Between them, they use every feature a template has.
+together, one folder each. The table below says where each feature is; two are
+not used, `folder` and a migration's `after` commands.
 
 | Template | What it brings |
 | --- | --- |
@@ -19,7 +20,8 @@ It needs tpl3k 0.19 or later. `--trust`: `python` runs `git init` after the
 first sync, and a migration at an upgrade. One screen asks every question, its
 default filled in, a tab per template.
 
-[`answers.toml`](answers.toml) answers them so that every file is generated:
+[`answers.toml`](answers.toml) answers them so that every file is generated, but
+the GitHub Actions one (GitLab's instead):
 `--answers-file examples/answers.toml`, with a clone of this repository.
 
 Their versions are tpl3k's own releases: a project made with 0.19.0 gets

@@ -21,7 +21,7 @@ settle an open decision (label `question`) alone: ask, then note it in
 - The project is in alpha until 1.0.0: a change can break things, said in
   the PR and the docs, never in the title: a `!` or a `BREAKING CHANGE`
   would make Releasaurus release 1.0.0.
-- `examples/` (`base`, `python`, `ci`) shows every feature a template can use,
+- `examples/` (`base`, `python`, `ci`) shows the features a template can use,
   and the tests generate and upgrade it. A PR that adds or changes a feature
   changes it there too, with the table of `examples/README.md`; the GIFs
   (`mise run vhs:demo`) when the questions' screen or the examples' questions

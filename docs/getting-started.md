@@ -201,7 +201,8 @@ $ tpl3k status       # each generated file: unchanged, changed, deleted or in co
 ![tpl3k upgrade of a project: each layer in its tab, from 0.18.0 to 0.19.0, a new question, then a migration](assets/upgrade.gif)
 
 `tpl3k diff` shows what a sync would write, and the commands it would run;
-`tpl3k upgrade --latest` goes past the range, to the newest release.
+`tpl3k upgrade --latest` goes past the range, to the newest release: from
+`^0.19.0` to 0.20.0, for example.
 A release whose [migrations](templates.md#migrations) or
 [hooks](templates.md#hooks) run commands needs `--trust` here too, unless
 its source is in `trusted_sources`.

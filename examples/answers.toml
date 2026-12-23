@@ -1,4 +1,4 @@
-# Answers that generate every file of the examples:
+# Answers that generate every file of the examples (GitLab's pipeline, not GitHub's workflow):
 # TPL3K_SECRET_PYPI_TOKEN=… tpl3k --trust init examples/base examples/python examples/ci \
 #   --project /tmp/web-shop --answers-file examples/answers.toml
 project_name = "web-shop" # both base and python ask it: in [shared]

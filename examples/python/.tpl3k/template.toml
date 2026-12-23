@@ -13,7 +13,7 @@ message_after_upgrade = "See what changed: https://github.com/pa-decarvalho/tpl3
 [questions.project_name]
 type = "string"
 help = "Project name: lowercase letters, digits and dashes"
-validate = "^[a-z][a-z0-9-]+$"
+validate = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 default = "my-app"
 
 # An example in the empty field, not an answer.
@@ -155,12 +155,12 @@ lists = "union"
 # Commands: they run only when the project trusts this template (--trust, or trusted_sources).
 
 # For a project older than 0.19.0, where scripts/start.sh was scripts/run.sh: moved before the
-# files are written, the project's changes to it stay. -k: nothing to do outside Git, or once moved.
+# files are written, the project's changes to it stay. -k: nothing to do once moved.
 [[migrations]]
 version = "0.19.0"
-before = ["git mv -k scripts/run.sh scripts/start.sh"]
+before = ["git mv -k scripts/run.sh scripts/start.sh || echo Not moved: no Git repository"]
 
-# After the first sync only.
+# After the first sync only. At the root of a Git repository, it changes nothing.
 [[hooks]]
 command = "git init -q"
 on = "generate"

@@ -7,7 +7,7 @@ message_after_generate = "{{ project_name }} is ready: commit it, `.tpl3k/` incl
 [questions.project_name]
 type = "string"
 help = "Project name: lowercase letters, digits and dashes"
-validate = "^[a-z][a-z0-9-]+$"
+validate = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 default = "my-app"
 
 # Over several lines: Ctrl-J breaks a line in the questions' screen.
