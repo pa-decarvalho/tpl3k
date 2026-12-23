@@ -159,9 +159,15 @@ pub fn plan(
             .iter()
             .map(|&i| targets[i].layer.name.clone())
             .collect();
+        let target = &targets[layers[0]];
+        let rendered = &target.tree[path];
+        let strategy = strategy(&rules, Some(target.spec), path, &rendered.source);
         if inputs.layer.is_some_and(|l| !names.iter().any(|n| n == l)) {
             if let Some(locked) = old.files.get(path) {
-                if inputs.restore == Some(path) && !inputs.local.contains_key(path) {
+                if inputs.restore == Some(path)
+                    && !inputs.local.contains_key(path)
+                    && strategy != Strategy::Ignore
+                {
                     return Err(Error::RestoreOtherLayer {
                         path: path.clone(),
                         layer: names[0].clone(),
@@ -171,9 +177,6 @@ pub fn plan(
             }
             continue;
         }
-        let target = &targets[layers[0]];
-        let rendered = &target.tree[path];
-        let strategy = strategy(&rules, Some(target.spec), path, &rendered.source);
         if strategy == Strategy::Ignore {
             continue;
         }
@@ -1674,6 +1677,11 @@ mod tests {
                 p => panic!("{path}: {p:?}"),
             }
         }
+        // Ignored since: its own layer would not restore it either.
+        let ignored = rules("[files.d]\nstrategy = \"ignore\"\n");
+        let layers = [("t", &v2), ("o", &o)];
+        let p = w.sync_layers(&s, &layers, &ignored, Some("d"), Some("o"));
+        assert!(matches!(p, Err(Error::NothingToRestore(_))));
         w.try_sync(&s, &v2, &r, Some("d")).unwrap();
 
         // b and c no longer generated: changed locally, kept; a unchanged, deleted.
