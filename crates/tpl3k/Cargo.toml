@@ -19,7 +19,7 @@ serde_json = "1.0.157"
 tempfile = "3.27.0"
 toml = "1.2.3"
 toml_edit = "0.25.21"
-tpl3k-core = { path = "../tpl3k-core", version = "0.17.0" }
+tpl3k-core = { path = "../tpl3k-core", version = "0.18.0" }
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
