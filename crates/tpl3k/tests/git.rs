@@ -269,7 +269,7 @@ fn init_pins_the_major_version() {
     assert_eq!(tpl3k(&project, &["upgrade"], 0), "Up to date.\n");
 }
 
-const LAYERS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/layers");
+const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
 
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
@@ -290,82 +290,114 @@ fn replace(dir: &Path, path: &str, from: &str, to: &str) {
     fs::write(dir.join(path), text.replace(from, to)).unwrap();
 }
 
-/// docs/several-templates.md's example, through a release of each template.
+/// The templates of examples/, by the answers of examples/answers.toml: every file they can
+/// write, then a release of each with the project's own changes.
 #[test]
-fn base_python_and_ci() {
+fn the_examples() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    let app = &d.join("app");
+    let (all, app) = (&d.join("all"), &d.join("app"));
     fs::create_dir(app).unwrap();
-    let tag = |layer: &str, tag: &str| {
-        let repo = &d.join(layer);
-        git(repo, &["add", "."]);
-        git(repo, &["commit", "-qm", tag]);
-        git(repo, &["tag", tag]);
+    let tag = |tag: &str| {
+        git(all, &["add", "."]);
+        git(all, &["commit", "-qm", tag]);
+        git(all, &["tag", tag]);
     };
-    for layer in ["base", "python", "ci"] {
-        copy_dir(&Path::new(LAYERS).join(layer), &d.join(layer));
-        git(&d.join(layer), &["init", "-q"]);
-        tag(layer, "1.0.0");
-    }
+    copy_dir(Path::new(EXAMPLES), all);
+    git(all, &["init", "-q"]);
+    // As before 0.19.0, whose migration moves this script.
+    let scripts = all.join("python/template/scripts");
+    let rule = |script: &str| format!("[files.\"scripts/{script}.sh\"]");
+    let spec = "python/.tpl3k/template.toml";
+    fs::rename(scripts.join("start.sh.j2"), scripts.join("run.sh.j2")).unwrap();
+    replace(all, spec, &rule("start"), &rule("run"));
+    tag("0.18.0");
 
-    // The three at once, the name in [shared].
-    let layers = ["git+../base", "git+../python", "git+../ci"];
-    let args = [&["init"][..], &layers, &["-a", "project_name=web-shop"]].concat();
-    tpl3k(app, &args, 0);
-    assert!(read(app, "README.md").starts_with("# Web Shop\n"));
-    assert_eq!(tpl3k(app, &["sync"], 0), "Up to date.\n");
-
-    // Each layer's part, the shared variable and the python layer's exports.
-    let ignore = read(app, ".gitignore");
-    for part in [".env", "__pycache__/", "report.xml"] {
-        assert!(ignore.contains(part), "{ignore}");
-    }
-    let pyproject = read(app, "pyproject.toml");
-    for part in [
-        "name = \"web-shop\"",
-        "pytest = \"^8.3.4\"\npytest-cov = \"^6.0.0\"\n",
-        "[tool.coverage.run]\nsource = [\"web_shop\"]",
+    let sources = ["base", "python", "ci"].map(|t| format!("git+../all//{t}"));
+    let sources = sources.each_ref().map(String::as_str);
+    let answers = all.join("answers.toml");
+    let answers = ["--answers-file", answers.to_str().unwrap()];
+    // Its commands and its secret: refused without them.
+    let args = [&["init"][..], &sources, &answers].concat();
+    let other = &d.join("other");
+    fs::create_dir(other).unwrap();
+    let missing = tpl3k_in(other, d, &args, 1).1;
+    assert!(missing.contains("TPL3K_SECRET_PYPI_TOKEN"), "{missing}");
+    let example = |args: &[&str]| {
+        let out = Command::cargo_bin("tpl3k")
+            .unwrap()
+            .current_dir(app)
+            .env("XDG_CACHE_HOME", app.join(".tpl3k/xdg"))
+            .env("TPL3K_SECRET_PYPI_TOKEN", "pypi-token")
+            .arg("--trust")
+            .args(args)
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+    example(&args);
+    assert!(app.join(".git").exists());
+    assert_eq!(example(&["sync"]), "Up to date.\n");
+    for (file, part) in [
+        ("README.md", "# Web Shop\n"),
+        (".env", "UV_PUBLISH_TOKEN=pypi-token\n"),
+        (".taskfiles/python.yml", "{{.CLI_ARGS}}"),
+        (".gitlab-ci.yml", "uv:python3.12-"),
+        ("deploy/prod.yaml", "environment: \"prod\"\n"),
+        ("docs/index.md", "# web-shop: Documentation\n"),
+        ("services/api/README.md", "A service of web-shop.\n"),
+        ("services/legacy/main.py", "NAME = \"legacy\"\n"),
+        ("src/web_shop/cli.py", "Hello from web-shop"),
+        // Three layers in one file.
+        (".gitignore", ".idea/\n"),
+        (".gitignore", "__pycache__/\n"),
+        (".gitignore", "htmlcov/\n"),
+        ("pyproject.toml", "\"Homepage\" = \"https://example.com\"\n"),
+        (
+            "pyproject.toml",
+            "dev = [\"pytest>=8\", \"ruff>=0.12\", \"pytest-cov>=6\"]\n",
+        ),
+        ("pyproject.toml", "source = [\"web_shop\"]\n"),
     ] {
-        assert!(pyproject.contains(part), "{pyproject}");
+        let text = read(app, file);
+        assert!(text.contains(part), "{file}: {text}");
     }
-    assert!(read(app, ".gitlab/ci/python.yml").contains("image: python:3.12"));
+    assert!(!app.join("services/legacy/README.md").exists());
+    assert!(!read(app, ".tpl3k/project.lock").contains("pypi-token"));
 
     // The project's own changes, in the files the layers share and in theirs.
     replace(
         app,
         "pyproject.toml",
-        "dependencies = []",
-        "dependencies = [\"httpx\"]",
+        "\"click>=8\",",
+        "\"click>=8\",\n    \"httpx\",",
     );
+    let ignore = read(app, ".gitignore");
     fs::write(app.join(".gitignore"), format!("{ignore}/notes/\n")).unwrap();
     fs::write(app.join("README.md"), "# Mine\n").unwrap();
-    replace(
-        app,
-        ".gitlab/ci/python.yml",
-        "report.xml\n",
-        "report.xml\n\nmine: {}\n",
-    );
+    replace(app, "scripts/run.sh", "exec", "export MINE=1\nexec");
+    git(app, &["add", "."]);
+    git(app, &["commit", "-qm", "mine"]);
 
-    // A release of each template.
-    let files = |layer: &str| d.join(layer).join("template");
-    replace(&files("base"), ".gitignore", ".env\n", ".env\n.envrc\n");
+    // A release that changes each template.
+    fs::rename(scripts.join("run.sh.j2"), scripts.join("start.sh.j2")).unwrap();
+    replace(all, spec, &rule("run"), &rule("start"));
+    let files = |layer: &str| all.join(layer).join("template");
+    replace(&files("base"), ".gitignore", ".idea/\n", ".idea/\n.envrc\n");
     replace(&files("base"), "README.md.j2", "# ", "# New ");
-    replace(&files("python"), "pyproject.toml.j2", "^0.12.0", "^0.14.0");
-    replace(&files("ci"), "pyproject.toml.j2", "^6.0.0", "^7.0.0");
     replace(
-        &files("ci"),
-        ".gitlab/ci/python.yml.j2",
-        "pip install poetry",
-        "pipx install poetry",
+        &files("python"),
+        "pyproject.toml.j2",
+        "ruff>=0.12",
+        "ruff>=0.14",
     );
-    for layer in ["base", "python", "ci"] {
-        tag(layer, "1.1.0");
-    }
-    tpl3k(app, &["outdated"], 0);
+    replace(&files("ci"), "pyproject.toml.j2", "cov>=6", "cov>=7");
+    tag("0.19.0");
+    let outdated = example(&["outdated"]);
+    assert!(outdated.contains("(latest 0.19.0)"), "{outdated}");
     // From a fresh clone: the bases of the shared files are rebuilt too.
     clone_only(app);
-    let out = tpl3k(app, &["upgrade"], 0);
+    let out = example(&["upgrade", "--latest"]);
     assert!(!out.contains("conflict"), "{out}");
 
     let ignore = read(app, ".gitignore");
@@ -375,20 +407,14 @@ fn base_python_and_ci() {
     );
     assert_eq!(read(app, "README.md"), "# Mine\n");
     let pyproject = read(app, "pyproject.toml");
-    for part in [
-        "[\"httpx\"]",
-        "ruff = \"^0.14.0\"",
-        "pytest-cov = \"^7.0.0\"",
-    ] {
+    for part in ["\"httpx\"", "ruff>=0.14", "pytest-cov>=7"] {
         assert!(pyproject.contains(part), "{pyproject}");
     }
-    let pipeline = read(app, ".gitlab/ci/python.yml");
-    assert!(
-        pipeline.contains("pipx install") && pipeline.contains("mine: {}"),
-        "{pipeline}"
-    );
-    assert_eq!(tpl3k(app, &["sync"], 0), "Up to date.\n");
-    tpl3k(app, &["check"], 0);
+    // Moved by the migration, the change with it.
+    assert!(read(app, "scripts/start.sh").contains("MINE=1"));
+    assert!(!app.join("scripts/run.sh").exists());
+    assert_eq!(example(&["sync"]), "Up to date.\n");
+    example(&["check"]);
 }
 
 /// Several templates in one repository, a folder each (#257): one fetch, one version.
@@ -403,14 +429,18 @@ fn templates_in_folders_of_one_repository() {
         git(repo, &["commit", "-qm", tag]);
         git(repo, &["tag", tag]);
     };
-    copy_dir(&Path::new(LAYERS).join("base"), &all.join("base"));
-    copy_dir(&Path::new(LAYERS).join("python"), &all.join("lang/python"));
+    copy_dir(&Path::new(EXAMPLES).join("base"), &all.join("base"));
+    copy_dir(
+        &Path::new(EXAMPLES).join("python"),
+        &all.join("lang/python"),
+    );
     // A template at the root too: a folder never reads it.
-    copy_dir(&Path::new(LAYERS).join("ci"), all);
+    copy_dir(&Path::new(EXAMPLES).join("ci"), all);
     git(all, &["init", "-q"]);
     tag(all, "1.0.0");
 
     let args = [
+        "--trust",
         "--verbose",
         "init",
         "git+../all//base",
@@ -428,20 +458,20 @@ fn templates_in_folders_of_one_repository() {
     let lock = read(app, ".tpl3k/project.lock");
     assert!(lock.contains("name = \"python\"\n"), "{lock}");
     assert!(lock.contains("path = \"lang/python\"\n"), "{lock}");
-    assert!(app.join("src/web_shop").exists() && !app.join(".gitlab-ci.yml").exists());
+    assert!(app.join("src/web_shop").exists() && !app.join(".github").exists());
 
     // A release: the local change stays, from a fresh clone too (the bases are read again).
     replace(
         app,
         "pyproject.toml",
-        "dependencies = []",
-        "dependencies = [\"httpx\"]",
+        "dependencies = [\n",
+        "dependencies = [\"httpx\"\n",
     );
     replace(
         &all.join("lang/python/template"),
         "pyproject.toml.j2",
-        "^0.12.0",
-        "^0.14.0",
+        "ruff>=0.12",
+        "ruff>=0.14",
     );
     tag(all, "1.1.0");
     assert!(tpl3k(app, &["outdated"], 0).contains("python: 1.0.0 -> 1.1.0"));
@@ -449,7 +479,7 @@ fn templates_in_folders_of_one_repository() {
     tpl3k(app, &["upgrade"], 0);
     let pyproject = read(app, "pyproject.toml");
     assert!(
-        pyproject.contains("[\"httpx\"]") && pyproject.contains("^0.14.0"),
+        pyproject.contains("[\"httpx\"") && pyproject.contains("ruff>=0.14"),
         "{pyproject}"
     );
 
@@ -463,7 +493,8 @@ fn templates_in_folders_of_one_repository() {
         ("src = \"git+../python\"", folder),
     ] {
         replace(app, ".tpl3k/project.toml", from, to);
-        assert_eq!(tpl3k(app, &["sync", "--no-input"], 0), "Up to date.\n");
+        let out = tpl3k(app, &["--trust", "sync", "--no-input"], 0);
+        assert!(out.starts_with("Up to date.\n"), "{out}");
         assert_eq!(read(app, "pyproject.toml"), pyproject);
         tpl3k(app, &["check"], 0);
     }
@@ -475,7 +506,8 @@ fn templates_in_folders_of_one_repository() {
         &format!("{folder}\nversion = \"^1.0.0\""),
         "src = \"../all\"\npath = \"lang/python\"",
     );
-    assert_eq!(tpl3k(app, &["sync", "--no-input"], 0), "Up to date.\n");
+    let out = tpl3k(app, &["--trust", "sync", "--no-input"], 0);
+    assert!(out.starts_with("Up to date.\n"), "{out}");
 
     // Never through a link, in Git or not.
     #[cfg(unix)]

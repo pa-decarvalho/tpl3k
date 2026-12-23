@@ -9,7 +9,7 @@ template has it too. Then write the
 manifest, with the answers that describe the project as it is:
 
 ```console
-$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --no-sync
+$ tpl3k init gh:pa-decarvalho/tpl3k//examples/python --no-sync
 ```
 
 It writes the template's questions as comments; answer those that differ:
@@ -17,8 +17,9 @@ It writes the template's questions as comments; answer those that differ:
 ```toml
 # .tpl3k/project.toml
 [[layers]]
-src = "https://github.com/pa-decarvalho/tpl3k-template-example"
-version = "^2.2"
+src = "https://github.com/pa-decarvalho/tpl3k.git"
+path = "examples/python"
+version = "^0.19.0"
 [layers.answers]
 project_name = "my-app"
 ```

@@ -1,6 +1,0 @@
----
-stages: [lint, test]
-
-# One file per concern: add yours to .gitlab/ci/, this one needs no change.
-include:
-  - local: .gitlab/ci/*.yml

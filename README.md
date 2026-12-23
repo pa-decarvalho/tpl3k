@@ -31,9 +31,9 @@ with no Python to install.
 
 Several templates can be stacked on one project, as layers, and share variables and files: see [Several templates](https://pa-decarvalho.github.io/tpl3k/several-templates/).
 
-<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/init.gif" alt="tpl3k init of two templates: the questions' screen, a tab each, then the files written">
+<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/init.gif" alt="tpl3k init of three templates: the questions' screen, a tab each, then the files written">
 
-A template to look at or to start from: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
+Templates to look at or to start from: [examples](https://github.com/pa-decarvalho/tpl3k/tree/main/examples).
 
 ## Install
 
@@ -52,7 +52,7 @@ Generate a project from a template on GitHub; `tpl3k` shows the template's
 questions in one screen, their defaults filled in:
 
 ```console
-$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
+$ tpl3k --trust init gh:pa-decarvalho/tpl3k//examples/python --project my-app
 $ cd my-app
 ```
 
@@ -68,8 +68,9 @@ and which answers, `project.lock` what was generated from it.
 ```toml
 # .tpl3k/project.toml
 [[layers]]
-src = "https://github.com/pa-decarvalho/tpl3k-template-example"
-version = "^2.0.0"
+src = "https://github.com/pa-decarvalho/tpl3k.git"
+path = "examples/python"
+version = "^0.19.0"
 [layers.answers]
 project_name = "my-app"
 use_click = true
@@ -83,7 +84,7 @@ $ tpl3k --trust upgrade   # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
 
-<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/upgrade.gif" alt="tpl3k upgrade of a project: each layer in its tab, the CI one from 1.0.0 to 1.1.0 with its new question, then its migration">
+<img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/upgrade.gif" alt="tpl3k upgrade of a project: each layer in its tab, from 0.18.0 to 0.19.0, a new question, then a migration">
 
 A file changed on both sides is merged; overlapping changes are written
 between `<<<<<<< local` and `>>>>>>> template`; a binary file keeps yours,
@@ -139,7 +140,7 @@ and credential helpers apply.
 
 ## Write a template
 
-A template is a Git repository (or a folder) with `.tpl3k/template.toml` and
+A template is a Git repository, a folder of one, or a local folder, with `.tpl3k/template.toml` and
 a `template/` folder. Its releases are its `X.Y.Z` tags (`v` optional).
 
 ```toml
@@ -169,9 +170,7 @@ when = "{{ use_click }}"   # generated only when true
   `{{ }}` of a CI file needs no escaping. File and folder names are always
   rendered.
 - Try it in a scratch folder: `tpl3k init ./my-template --project /tmp/out`.
-- A full example: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example),
-  and on top of it, for several layers,
-  [tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci).
+- Full examples, each feature and the file that shows it: [examples](https://github.com/pa-decarvalho/tpl3k/tree/main/examples).
 
 ## Learn more
 

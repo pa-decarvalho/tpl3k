@@ -1,0 +1,15 @@
+# The rest of template.toml, in as many files as you like: here, all about the services.
+
+[questions.services]
+type = "list"
+help = "Services, one folder each in services/: lowercase letters, digits and dashes"
+default = []
+
+[questions.environments]
+type = "list"
+help = "Environments: one file each, in deploy/"
+default = []
+
+# A loop with a filter: not in the name, as Windows forbids | there.
+[files."services/{{ service }}/README.md"]
+for = "service in services | reject('eq', 'legacy')"

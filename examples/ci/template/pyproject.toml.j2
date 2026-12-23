@@ -1,0 +1,6 @@
+[dependency-groups]
+dev = ["pytest-cov>=6"]
+
+[tool.coverage.run]
+source = ["{{ layers.python.package_name }}"]
+omit = ["*/__main__.py"]

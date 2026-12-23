@@ -1,0 +1,13 @@
+version: "3"
+
+# Copied as is, not a .j2: the {{ }} are Task's.
+tasks:
+  start:
+    desc: "Run the package: task python:start -- <arguments>"
+    cmds:
+      - scripts/start.sh {{.CLI_ARGS}}
+
+  check:
+    desc: Lint and test
+    cmds:
+      - scripts/check.sh

@@ -1,0 +1,44 @@
+[template]
+name = "ci"
+message_after_generate = """
+The {{ 'GitHub Actions workflow' if ci_platform == 'github' else 'GitLab pipeline' }} \
+checks {{ layers.python.package_name }} at each push.
+"""
+
+[questions.ci_platform]
+type = "choice"
+help = "Where the tests run"
+choices = [
+  { value = "github", label = "GitHub Actions" },
+  { value = "gitlab", label = "GitLab CI" },
+]
+default = "github"
+
+[questions.lint]
+type = "bool"
+help = "Also check the code with ruff"
+default = true
+
+# What the python template, before this one, exports: nothing to ask again. Its layer's name is
+# its folder's, unless the project gives another.
+[variables]
+python_version = "{{ layers.python.python_version }}"
+
+# A check that reads another layer: the Python version.
+[[checks]]
+when = "{{ ci_platform == 'gitlab' and python_version == '3.14' }}"
+error = "this GitLab pipeline is tried with Python 3.12 and 3.13: choose one in the python template"
+
+[files.".github/workflows/checks.yml"]
+when = "{{ ci_platform == 'github' }}"
+
+[files.".gitlab-ci.yml"]
+when = "{{ ci_platform == 'gitlab' }}"
+
+# Files the python template writes too.
+[files.".gitignore"]
+strategy = "append"
+
+[files."pyproject.toml"]
+strategy = "deep-merge"
+lists = "union" # as the python template's: two layers merge one file the same way

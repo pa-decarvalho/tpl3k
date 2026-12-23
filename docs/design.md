@@ -122,7 +122,12 @@ lock, which are committed.
 Tests: the logic in `tpl3k-core`, in memory, with random cases (`proptest`)
 for the two promises that matter most, a second sync changes nothing and no
 local change is lost; the command in `crates/tpl3k/tests`, on temporary
-projects and Git repositories made from `tests/fixtures`.
+projects and Git repositories made from `examples/` and `tests/fixtures`.
+
+The example templates (#261) are in this repository, `examples/`, and the
+tests generate and upgrade a project from them: they follow each feature in the
+same pull request. Before, two repositories of their own, behind tpl3k by a
+release and not tested with it. The price: their versions are tpl3k's.
 
 Security (#180): `mise run lint` also runs cargo-deny (RustSec advisories,
 licenses, sources; `.config/deny.toml`) and zizmor (the workflows and

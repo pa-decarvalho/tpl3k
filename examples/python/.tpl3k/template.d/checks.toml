@@ -1,0 +1,4 @@
+# Answers that do not go together: refused, with this message.
+[[checks]]
+when = "{{ use_click and package_name == 'click' }}"
+error = "project_name = \"{{ project_name }}\" hides the library that use_click adds: change one"

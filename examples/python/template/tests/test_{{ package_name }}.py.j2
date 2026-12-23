@@ -1,0 +1,15 @@
+{%- if use_click -%}
+from click.testing import CliRunner
+
+from {{ package_name }}.cli import main
+
+
+def test_main() -> None:
+    assert CliRunner().invoke(main).output == "{% include "greeting.j2" %}\n"
+{%- else -%}
+import {{ package_name }}
+
+
+def test_import() -> None:
+    assert {{ package_name }}.__doc__
+{%- endif %}

@@ -21,12 +21,11 @@ settle an open decision (label `question`) alone: ask, then note it in
 - The project is in alpha until 1.0.0: a change can break things, said in
   the PR and the docs, never in the title: a `!` or a `BREAKING CHANGE`
   would make Releasaurus release 1.0.0.
-- [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example)
-  shows every feature a template can use. A PR that adds or changes one is
-  followed by a PR there (the template and its README's table), once the
-  tpl3k release that has it is published. When the change breaks the
-  example, that PR is ready before the release. The user decides both
-  releases.
+- `examples/` (`base`, `python`, `ci`) shows every feature a template can use,
+  and the tests generate and upgrade it. A PR that adds or changes a feature
+  changes it there too, with the table of `examples/README.md`; the GIFs
+  (`mise run vhs:demo`) when the questions' screen or the examples' questions
+  change.
 - Tools in `.mise/config.toml`, tasks in `.mise/tasks/<tool>/<stage>`
   (`mise run cargo:lint`); `mise run lint` (rustfmt, Clippy, typos, cargo-deny, zizmor,
   jactionlint, shellcheck, gitleaks, committed, renovate)

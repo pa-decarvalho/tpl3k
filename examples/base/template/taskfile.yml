@@ -1,0 +1,14 @@
+version: "3"
+
+# tpl3k does not merge YAML: each template brings its own file, one that is not there is skipped.
+includes:
+  python:
+    taskfile: .taskfiles/python.yml
+    optional: true
+
+tasks:
+  default:
+    desc: List the tasks
+    silent: true
+    cmds:
+      - task --list
