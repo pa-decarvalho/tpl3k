@@ -3,10 +3,11 @@
 //! command (its SSH keys and credential helpers). A template is read at a commit, without a
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
 use tpl3k_core::model::{self, FileEntry, Layer, TemplateSpec, Tree};
@@ -34,6 +35,19 @@ pub struct Git {
 
 pub fn is_git(src: &str) -> bool {
     src.starts_with("git+") || src.contains("://")
+}
+
+/// A source given on the command line, with the template's folder in its repository:
+/// `<source>//<path>`. Only for Git: in a local path, `//` is `/`.
+pub fn split_folder(src: &str) -> (&str, Option<&str>) {
+    let start = src.find("://").map_or(0, |i| i + 3);
+    match src[start..].find("//") {
+        Some(i) => {
+            let path = src[start + i + 2..].trim_end_matches('/');
+            (&src[..start + i], Some(path))
+        }
+        None => (src, None),
+    }
 }
 
 pub struct Repo {
@@ -83,6 +97,12 @@ impl Repo {
         if self.git.offline {
             bail!("{}: needs a fetch, and --offline is set", self.shown);
         }
+        // Once per command: the templates of one repository are read at the same moment.
+        static FETCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+        let mut fetched = FETCHED.lock().unwrap_or_else(PoisonError::into_inner);
+        if fetched.contains(&self.dir) {
+            return Ok(());
+        }
         if !self.dir.exists() {
             let dir = self.dir.to_string_lossy();
             self.run(&["init", "--quiet", "--bare", "--", &dir], None)?;
@@ -103,6 +123,7 @@ impl Repo {
         ];
         args.extend(refs);
         self.git(&args)?;
+        fetched.insert(self.dir.clone());
         Ok(())
     }
 
@@ -150,16 +171,21 @@ impl Repo {
         Ok(String::from_utf8_lossy(&commit).trim().to_owned())
     }
 
-    /// The template's manifest and its `folder` at `commit`; the executable bit is Git's mode `100755`.
-    pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
-        let listing = self.git(&[
-            "ls-tree",
-            "-r",
-            "-z",
-            "--full-tree",
-            "--end-of-options",
-            commit,
-        ])?;
+    /// The template's manifest and its `folder` at `commit`, under `path` when given; the
+    /// executable bit is Git's mode `100755`.
+    pub fn read(&self, commit: &str, path: Option<&str>) -> Result<(TemplateSpec, Tree)> {
+        // Git's name of the folder at that commit: its files are listed from it.
+        let tree = path.map_or(commit.to_owned(), |path| format!("{commit}:{path}"));
+        let listing = self
+            .git(&[
+                "ls-tree",
+                "-r",
+                "-z",
+                "--full-tree",
+                "--end-of-options",
+                &tree,
+            ])
+            .wrap_err_with(|| format!("{}: no folder at {tree}", self.shown))?;
         let mut specs = Vec::new();
         let mut includes = Vec::new();
         let mut listed = Vec::new();
@@ -195,7 +221,7 @@ impl Repo {
         }
         let main = texts
             .remove(model::TEMPLATE)
-            .ok_or_else(|| miette!("{}: no {} at {commit}", self.shown, model::TEMPLATE))?;
+            .ok_or_else(|| miette!("{}: no {} at {tree}", self.shown, model::TEMPLATE))?;
         let mut spec = TemplateSpec::parse_with(&main, texts)?;
         self.only_plain(&includes)?;
         if !includes.is_empty() {
@@ -213,7 +239,7 @@ impl Repo {
         if listed.is_empty() {
             return Err(template::no_folder(
                 &spec,
-                &format!("{} at {commit}", self.shown),
+                &format!("{} at {tree}", self.shown),
             ));
         }
         self.only_plain(&listed)?;

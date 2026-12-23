@@ -210,6 +210,11 @@ pub fn local_source(root: &Path, src: &str) -> PathBuf {
     path
 }
 
+/// A local layer's template: its source, and its folder there.
+pub fn template_folder(root: &Path, layer: &Layer) -> PathBuf {
+    local_source(root, &layer.src).join(layer.path.as_deref().unwrap_or_default())
+}
+
 /// The project's root: the folder above the manifest's `.tpl3k/`.
 pub fn root(manifest_path: &Path) -> PathBuf {
     match manifest_path.parent().and_then(Path::parent) {
@@ -376,14 +381,10 @@ pub fn prepare_from(
                         repo.resolve(layer)?
                     }
                 };
-            let read = repo.read(&commit)?;
+            let read = repo.read(&commit, layer.path.as_deref())?;
             (version, Some(commit), read)
         } else {
-            (
-                None,
-                None,
-                template::read(&local_source(&root, &layer.src))?,
-            )
+            (None, None, template::read(&template_folder(&root, layer))?)
         };
         sources.push((version, commit, spec, files));
     }
@@ -400,7 +401,7 @@ pub fn prepare_from(
         .iter()
         .map(|layer| {
             let locked = old.layers.iter().find(|l| l.name == layer.name());
-            locked.is_none_or(|l| l.src != layer.src)
+            locked.is_none_or(|l| !layer.is_locked_as(l))
         })
         .collect();
     // `sync <name>`: the other layers stay as locked, their commands wait.
@@ -464,7 +465,7 @@ pub fn prepare_from(
                     .filter(|_| !first[index])
                     .and_then(|l| l.resolved_version.clone())
                     .filter(|from| Some(from) != version.as_ref()),
-                src: layer.src.clone(),
+                src: layer.source(),
             }
         })
         .collect();
@@ -615,12 +616,12 @@ pub fn prepare_from(
             secrets.insert(layer.name().to_owned(), layer_secrets);
             let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
                 layer: layer.name().to_owned(),
-                src: layer.src.clone(),
+                src: layer.source(),
                 what,
                 command: command.clone(),
                 env,
             };
-            if let Some(l) = locked.filter(|l| synced && l.src == layer.src) {
+            if let Some(l) = locked.filter(|l| synced && layer.is_locked_as(l)) {
                 let (from, to) = (l.resolved_version.as_deref(), version.as_deref());
                 let env = vec![
                     ("TPL3K_VERSION_FROM", from.unwrap_or_default().to_owned()),
@@ -669,6 +670,7 @@ pub fn prepare_from(
                 src: layer.src.clone(),
                 resolved_version: version.clone(),
                 commit: commit.clone(),
+                path: layer.path.clone(),
                 answers: answers
                     .into_iter()
                     .filter(|(name, _)| !secret(name))
@@ -756,7 +758,9 @@ pub fn prepare_from(
         let rebuilt = (|| -> Result<(Tree, Tree)> {
             // The commit being synced: already read.
             let synced = rendered.iter().find(|(_, _, layer, _, _)| {
-                layer.src == locked.src && layer.commit.as_ref() == Some(commit)
+                layer.src == locked.src
+                    && layer.path == locked.path
+                    && layer.commit.as_ref() == Some(commit)
             });
             let both = |spec, files| -> Result<(Tree, Tree)> {
                 let shown = match layer_secrets.is_empty() {
@@ -772,7 +776,7 @@ pub fn prepare_from(
             if !repo.has(commit) {
                 repo.fetch()?;
             }
-            let (spec, files) = repo.read(commit)?;
+            let (spec, files) = repo.read(commit, locked.path.as_deref())?;
             both(&spec, &files)
         })();
         match rebuilt {

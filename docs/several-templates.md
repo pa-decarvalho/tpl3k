@@ -1,8 +1,9 @@
 # Several templates
 
 One project, three templates: `base` for what every project has, `python`
-for the package, `ci` for the GitLab pipeline. Each has its own repository and
-its own releases. Their sources:
+for the package, `ci` for the GitLab pipeline. Here each has its own repository
+and its own releases; they can also share one, [a folder
+each](#several-templates-in-one-repository). Their sources:
 [tests/fixtures/layers](https://github.com/pa-decarvalho/tpl3k/tree/main/tests/fixtures/layers),
 run by tpl3k's own tests. Two templates to try for real:
 [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example) and
@@ -38,6 +39,39 @@ version = "^1.0.0"
 src = "https://gitlab.example.com/templates/ci"
 version = "^1.0.0"
 ```
+
+## Several templates in one repository
+
+A template can be in a folder of its repository, given after `//`, as deep as
+you want:
+
+```console
+$ tpl3k init https://gitlab.example.com/templates//base \
+    https://gitlab.example.com/templates//lang/python
+```
+
+```toml
+[[layers]]
+src = "https://gitlab.example.com/templates"
+path = "base"
+version = "^1.0.0"
+
+[[layers]]
+src = "https://gitlab.example.com/templates"
+path = "lang/python"
+version = "^1.0.0"
+```
+
+- `gh:<owner>/<repo>//<path>` and `gl:` work too. In the manifest, the folder
+  goes in `path`, not in `src`.
+- Everything is read in that folder: its `.tpl3k/`, its `template/`. The
+  layer's name is the folder's last part (`python`), or `name`.
+- The versions are the repository's tags, the same for all its templates: a
+  release may bring nothing new to one of them.
+- A template that moves to a folder, or to another repository: change `src` and
+  `path` in the manifest, keep the layer's name (`name = "…"`), then
+  `tpl3k sync`. The files and your changes stay.
+- A `tpl3k` older than 0.19 refuses the manifest: "unknown field `path`".
 
 ## Who writes what
 

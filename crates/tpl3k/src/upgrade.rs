@@ -23,7 +23,7 @@ pub fn outdated(manifest_path: &Path, git: Git, format: Format) -> Result<()> {
         let locked = lock
             .layers
             .iter()
-            .find(|l| l.name == layer.name() && l.src == layer.src);
+            .find(|l| l.name == layer.name() && layer.is_locked_as(l));
         let repo = git.repo(&root, &layer.src)?;
         // --offline: what the last fetch brought.
         if !git.offline {

@@ -181,7 +181,10 @@ fn info(frame: &mut Frame, area: Rect, page: &Page, form: &Form) {
     // A credential in the URL stays out of sight.
     let src = crate::git::redact(&page.src);
     let src = src.trim_start_matches("git+");
-    let src = src.trim_start_matches("https://").trim_end_matches(".git");
+    let src = src
+        .trim_start_matches("https://")
+        .trim_end_matches(".git")
+        .replace(".git//", "//");
     let lines = vec![
         Line::styled(
             page.spec.template.name.clone(),
@@ -191,7 +194,7 @@ fn info(frame: &mut Frame, area: Rect, page: &Page, form: &Form) {
         Line::default(),
         Line::styled(format!("{questions} {what}"), fg(SILVER)),
         Line::default(),
-        Line::styled(src.to_owned(), fg(DIM)),
+        Line::styled(src, fg(DIM)),
     ];
     let text = Paragraph::new(lines)
         .wrap(Wrap { trim: false })

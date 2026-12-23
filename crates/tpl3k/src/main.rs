@@ -49,7 +49,7 @@ enum Command {
     /// Create .tpl3k/project.toml; with templates, ask the missing answers, then sync
     Init {
         /// Templates, the layers in that order: a folder, a Git URL, gh:<owner>/<repo> or
-        /// gl:<group>/<project>
+        /// gl:<group>/<project>; <source>//<path> for a folder of the repository
         src: Vec<String>,
         /// Only write the manifest, with the template's questions to answer there
         #[arg(long)]
@@ -59,12 +59,13 @@ enum Command {
     },
     /// Add a layer, ask its missing answers, then sync
     Add {
-        /// A folder, a Git URL, gh:<owner>/<repo> or gl:<group>/<project>
+        /// A folder, a Git URL, gh:<owner>/<repo> or gl:<group>/<project>; <source>//<path> for
+        /// a folder of the repository
         src: String,
         /// A tag or a semver range ("^2.1"); a Git release gets "^X.Y.Z" by default
         #[arg(long)]
         version: Option<String>,
-        /// Its name, by default the last part of src
+        /// Its name, by default the last part of src or of its folder
         #[arg(long)]
         name: Option<String>,
         /// Only edit the manifest, with the template's questions to answer there
@@ -234,9 +235,29 @@ fn layer_names(manifest: &ManifestFile) -> Vec<String> {
 fn with_layers(project: &Path, src: &[String]) -> Result<ManifestFile> {
     let mut manifest = ManifestFile::new(None);
     for src in src {
-        manifest.add_layer(&relative_to_root(project, src.clone()), None, None)?;
+        add_layer(
+            &mut manifest,
+            &relative_to_root(project, src.clone()),
+            None,
+            None,
+        )?;
     }
     Ok(manifest)
+}
+
+/// Adds a layer from a source as given on the command line, `<source>//<path>` for a template in
+/// a folder of its Git repository.
+fn add_layer(
+    manifest: &mut ManifestFile,
+    src: &str,
+    name: Option<&str>,
+    version: Option<&str>,
+) -> Result<()> {
+    let (src, path) = match git::is_git(src) {
+        true => git::split_folder(src),
+        false => (src, None),
+    };
+    Ok(manifest.add_layer(src, path, name, version)?)
 }
 
 /// Writes `answers` as the last layer's.
@@ -290,7 +311,7 @@ fn run(cli: Cli) -> Result<u8> {
             let mut new = ManifestFile::new(None);
             let mut next = "";
             for src in src {
-                new.add_layer(&relative_to_root(&cli.project, src), None, None)?;
+                add_layer(&mut new, &relative_to_root(&cli.project, src), None, None)?;
                 // `init` refuses an existing manifest: nothing to fetch then.
                 if !manifest.exists() && add_questions(&mut new, &cli.project, git, &answers_given)?
                 {
@@ -350,7 +371,7 @@ fn run(cli: Cli) -> Result<u8> {
             let src = relative_to_root(&cli.project, expand_source(&src)?);
             if no_sync {
                 let mut edited = read_manifest(manifest)?;
-                edited.add_layer(&src, name.as_deref(), version.as_deref())?;
+                add_layer(&mut edited, &src, name.as_deref(), version.as_deref())?;
                 let next = match add_questions(&mut edited, &cli.project, git, &answers)? {
                     true => ANSWER_THEN_SYNC,
                     false => SYNC,
@@ -362,7 +383,7 @@ fn run(cli: Cli) -> Result<u8> {
             }
             let mut added = String::new();
             let written = edit_then_sync(manifest, git, no_input, |m| {
-                m.add_layer(&src, name.as_deref(), version.as_deref())?;
+                add_layer(m, &src, name.as_deref(), version.as_deref())?;
                 set_answers(m, &answers);
                 added = m.manifest().layers.last().expect("added").name().to_owned();
                 Ok(())
@@ -493,12 +514,13 @@ fn add_questions(
         let repo = git.repo(root, &layer.src)?;
         repo.fetch()?;
         let (tag, commit) = repo.resolve(layer)?;
+        let path = layer.path.clone();
         if let Some(version) = tag.and_then(|t| pinned_version(layer, &t)) {
             manifest.set_version(index, &version);
         }
-        repo.read(&commit)?.0
+        repo.read(&commit, path.as_deref())?.0
     } else {
-        template::read(&sync::local_source(root, &layer.src))?.0
+        template::read(&sync::template_folder(root, layer))?.0
     };
     // `<key>`, or `<layer>.<key>` with `init`: this layer's.
     let name = manifest.manifest().layers[index].name();
@@ -627,12 +649,17 @@ fn init(path: &Path, manifest: &ManifestFile) -> Result<()> {
 }
 
 /// `gh:<owner>/<repo>` and `gl:<path>` on the command line: the full URL, which the manifest
-/// keeps (explicit for `trusted_sources` and in a review). Anything else as given.
+/// keeps (explicit for `trusted_sources` and in a review), the `//<path>` after it. Anything
+/// else as given.
 fn expand_source(src: &str) -> Result<String> {
     let (host, path) = match src.split_once(':') {
         Some(("gh", path)) => ("github.com", path),
         Some(("gl", path)) => ("gitlab.com", path),
         _ => return Ok(src.to_owned()),
+    };
+    let (path, folder) = match path.split_once("//") {
+        Some((path, folder)) => (path, format!("//{folder}")),
+        None => (path, String::new()),
     };
     let path = path.trim_end_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
@@ -650,7 +677,7 @@ fn expand_source(src: &str) -> Result<String> {
             "{src:?}: expected gh:<owner>/<repo> or gl:<group>/<project>"
         ));
     }
-    Ok(format!("https://{host}/{path}.git"))
+    Ok(format!("https://{host}/{path}.git{folder}"))
 }
 
 /// A local `src` is given from the current folder, but the manifest stores it from the
@@ -686,11 +713,26 @@ mod tests {
     use super::expand_source;
 
     #[test]
+    fn a_folder_of_the_repository() {
+        use crate::git::split_folder;
+        for (src, url, path) in [
+            ("https://h/t.git//a/b/", "https://h/t.git", Some("a/b")),
+            ("https://h/t", "https://h/t", None),
+            ("git+file:///x/t//a", "git+file:///x/t", Some("a")),
+            ("git+../t//a", "git+../t", Some("a")),
+            ("git+git@h:o/t.git//a", "git+git@h:o/t.git", Some("a")),
+        ] {
+            assert_eq!(split_folder(src), (url, path), "{src}");
+        }
+    }
+
+    #[test]
     fn short_sources_expand_to_their_url() {
         let ok = |src: &str| expand_source(src).unwrap();
         assert_eq!(ok("gh:o/r"), "https://github.com/o/r.git");
         assert_eq!(ok("gh:o/r.git"), "https://github.com/o/r.git");
         assert_eq!(ok("gl:group/sub/p/"), "https://gitlab.com/group/sub/p.git");
+        assert_eq!(ok("gh:o/r//a/b"), "https://github.com/o/r.git//a/b");
         // Not a shortcut: as given.
         for src in [
             "../tpl",

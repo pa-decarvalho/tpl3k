@@ -600,7 +600,8 @@ Migrations and hooks run the template's code on the user's machine: only for
 a source the user trusts, `--trust` or `trusted_sources` in `~/.config/tpl3k/config.toml`
 (`$XDG_CONFIG_HOME/tpl3k/config.toml` when set), each a prefix of the
 manifest's `src` (a `git+` in front is left out on both sides; a `src` with
-`..` or `.` in its path is never trusted by the list):
+`..` or `.` in its path is never trusted by the list; a template in a folder is
+`<src>//<path>`, so its repository's prefix trusts it, or the folder's own):
 
 ```toml
 trusted_sources = ["https://github.com/my-org/"]   # end with "/": not my-org-evil/
