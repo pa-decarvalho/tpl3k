@@ -474,6 +474,9 @@ pub fn prepare_from(
         refused: None,
         folder: new_project.then(|| root.display().to_string()),
         color: git.color,
+        look: sources
+            .iter()
+            .find_map(|(_, _, spec, _)| spec.screen.as_ref()),
     };
     let (rendered, before, mut after, hooks, messages, secrets, hidden) = 'screen: loop {
         if !pages.is_empty() {

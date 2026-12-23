@@ -90,6 +90,8 @@ pub struct Screen<'a> {
     pub tab: usize,
     /// Where the last drawing put each form's tab.
     pub tabs: Vec<Rect>,
+    /// In place of TEMPLATOR 3000.
+    pub title: Option<String>,
 }
 
 impl<'a> Screen<'a> {
@@ -103,6 +105,7 @@ impl<'a> Screen<'a> {
         Self {
             tab: tab.unwrap_or(0),
             tabs: Vec::new(),
+            title: None,
             forms,
         }
     }

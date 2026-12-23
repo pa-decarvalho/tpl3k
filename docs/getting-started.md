@@ -74,7 +74,13 @@ of them when `COLORTERM` says `truecolor` (and on Windows), else the 256 of
 ```toml
 theme = "terminal"  # your terminal's own colours, on its own background
 # theme = "none"    # no colour
+# theme = "light"   # your own: ~/.config/tpl3k/themes/light.toml
 ```
+
+Your own theme is a file with the `[screen]` of a template, its
+[title and colours](templates.md#the-questions-screen). A template can bring
+its own; the `theme` you set wins over its colours (`"3000"` too), and your
+file's title over its title.
 
 `NO_COLOR` or `--color never` give `none` too: the selected row is in
 reverse video. In a narrow terminal (the table under 60 columns), it leaves
