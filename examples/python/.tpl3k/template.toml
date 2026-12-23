@@ -1,0 +1,166 @@
+[template]
+name = "python"
+min_tool_version = "0.18" # its title and colours, in template.d/theme.toml
+# Printed at the end of the sync: after the first one, after an upgrade.
+message_after_generate = """
+Try the package: `scripts/start.sh`, then `scripts/check.sh`.
+{% if use_docs %}The docs are in docs/.{% endif %}
+"""
+message_after_upgrade = "See what changed: https://github.com/pa-decarvalho/tpl3k/commits/main/examples/python"
+
+# One question of each type, with those of template.d/. Each has a default, filled in when tpl3k asks.
+
+[questions.project_name]
+type = "string"
+help = "Project name: lowercase letters, digits and dashes"
+validate = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+default = "my-app"
+
+# An example in the empty field, not an answer.
+[questions.author]
+type = "string"
+help = "Author of the package; empty: none"
+placeholder = "Jane Doe"
+default = ""
+
+[questions.python_version]
+type = "choice"
+help = "Lowest Python version supported"
+choices = ["3.12", "3.13", "3.14"]
+default = "3.12"
+
+[questions.use_click]
+type = "bool"
+help = "Add a command line interface with Click"
+default = false
+
+[questions.line_length]
+type = "int"
+help = "Longest line Ruff accepts, from 1 to 65535"
+default = 100
+
+[questions.ruff_rules]
+type = "multichoice"
+help = "Ruff rule sets; none: Ruff's own choice"
+# The prompt shows the labels, the manifest keeps the values.
+choices = [
+  { value = "E", label = "E: pycodestyle errors" },
+  { value = "F", label = "F: Pyflakes" },
+  { value = "I", label = "I: isort" },
+  { value = "B", label = "B: flake8-bugbear" },
+  { value = "UP", label = "UP: pyupgrade" },
+]
+default = []
+
+[questions.keywords]
+type = "list"
+help = "Keywords of the package"
+default = []
+
+[questions.use_docs]
+type = "bool"
+help = "Add a docs/ folder"
+default = false
+
+# Asked only with docs/: else not asked, its default is used.
+[questions.docs_title]
+type = "string"
+help = "Title of the documentation"
+when = "{{ use_docs }}"
+default = "Documentation"
+
+# A secret, asked only to publish: typed masked, never written in the project's manifest nor its
+# lock. Each sync takes it from TPL3K_SECRET_PYPI_TOKEN, else asks it in a terminal.
+[questions.use_pypi]
+type = "bool"
+help = "Publish to PyPI: a token in .env"
+default = false
+
+[questions.pypi_token]
+type = "string"
+help = "A PyPI API token, for `uv publish`; written to .env, which Git ignores"
+secret = true
+when = "{{ use_pypi }}"
+
+# A table of fields, each a question: asked field by field. A float among them.
+[questions.coverage]
+type = "table"
+help = "The tests' coverage report"
+
+[questions.coverage.fields.fail_under]
+type = "float"
+help = "Lowest coverage accepted, in percent"
+default = 80
+
+[questions.coverage.fields.show_missing]
+type = "bool"
+help = "List the lines no test runs"
+default = true
+
+# A list of tables: as many commands as the user adds, each a name and a function.
+[questions.scripts]
+type = "list"
+help = "Commands the package installs"
+default = []
+
+[questions.scripts.fields.name]
+type = "string"
+help = "The command's name"
+validate = "^[a-z][a-z0-9-]*$"
+
+[questions.scripts.fields.target]
+type = "string"
+help = "The function it runs: module:function"
+placeholder = "my_app.cli:main"
+validate = "^[a-z_][a-z0-9_.]*:[a-z_][a-z0-9_]*$"
+
+# Never asked (a table without fields): given in the project's manifest, as [layers.answers.urls].
+[questions.urls]
+type = "table"
+help = "Links of the package: a name, a URL"
+default = {}
+
+# Never asked: a plain value, or a text worked out from the answers.
+[variables]
+build_requires = ["hatchling"]
+package_name = "{{ project_name | replace('-', '_') }}"
+
+# Read by the project's next templates: layers.python.package_name, by this layer's name.
+[exports]
+package_name = "{{ package_name }}"
+python_version = "{{ python_version }}"
+
+# The rules per file; its path as in template/, without .j2. No rule: "merge".
+
+[files."src/{{ package_name }}/cli.py"]
+when = "{{ use_click }}"
+
+[files.".env"]
+when = "{{ use_pypi }}"
+
+# A glob, on the generated paths, then its exception: the last rule that matches wins.
+[files."scripts/*"]
+strategy = "overwrite"
+
+[files."scripts/start.sh"]
+strategy = "merge"
+
+[files.".gitignore"]
+strategy = "append"
+
+[files."pyproject.toml"]
+strategy = "deep-merge"
+lists = "union"
+
+# Commands: they run only when the project trusts this template (--trust, or trusted_sources).
+
+# For a project older than 0.19.0, where scripts/start.sh was scripts/run.sh: moved before the
+# files are written, the project's changes to it stay. -k: nothing to do once moved.
+[[migrations]]
+version = "0.19.0"
+before = ["git mv -k scripts/run.sh scripts/start.sh || echo Not moved: no Git repository"]
+
+# After the first sync only. At the root of a Git repository, it changes nothing.
+[[hooks]]
+command = "git init -q"
+on = "generate"

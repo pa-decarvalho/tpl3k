@@ -1,0 +1,23 @@
+# Answers that generate every file of the examples (GitLab's pipeline, not GitHub's workflow):
+# TPL3K_SECRET_PYPI_TOKEN=… tpl3k --trust init examples/base examples/python examples/ci \
+#   --project /tmp/web-shop --answers-file examples/answers.toml
+project_name = "web-shop" # both base and python ask it: in [shared]
+
+[base]
+description = "A shop.\nIts second line."
+
+[python]
+author = "Jane Doe"
+use_click = true
+use_docs = true
+use_pypi = true
+ruff_rules = ["E", "F", "I"]
+keywords = ["shop", "web"]
+services = ["api", "legacy"]
+environments = ["dev", "prod"]
+urls = { Homepage = "https://example.com/" }
+coverage = { fail_under = 90.0, show_missing = true }
+scripts = [{ name = "web-shop", target = "web_shop.cli:main" }]
+
+[ci]
+ci_platform = "gitlab"

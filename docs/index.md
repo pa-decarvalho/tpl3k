@@ -18,8 +18,8 @@ with no Python to install.
 Several templates can be stacked on one project, as layers, and share
 variables and files: see [Several templates](several-templates.md).
 
-A template to look at or to start from, with each feature and the file that
-shows it: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
+Templates to look at or to start from, with each feature and the file that
+shows it: [examples](https://github.com/pa-decarvalho/tpl3k/tree/main/examples).
 
 ## Install
 

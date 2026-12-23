@@ -1,8 +1,0 @@
-[template]
-name = "ci"
-
-[files.".gitignore"]
-strategy = "append"
-
-[files."pyproject.toml"]
-strategy = "deep-merge"

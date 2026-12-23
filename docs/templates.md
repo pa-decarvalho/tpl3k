@@ -1,14 +1,15 @@
 # Write a template
 
-A template is a Git repository (or a folder) with:
+A template is a Git repository, [a folder of
+one](several-templates.md#several-templates-in-one-repository), or a local folder, with:
 
 - `.tpl3k/template.toml`: its name, its questions, its variables and
   its per-file rules, in [several files](#several-files) for a large one;
 - `template/`: what it generates, as it will be in the project. The rest of
   the repository (its README, its CI) stays out of the projects.
 
-Its releases are its `X.Y.Z` tags (`v` optional). A full example:
-[tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
+Its releases are its `X.Y.Z` tags (`v` optional). Full examples:
+[examples](https://github.com/pa-decarvalho/tpl3k/tree/main/examples).
 
 ## The manifest
 

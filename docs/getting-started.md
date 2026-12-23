@@ -5,7 +5,7 @@
 `tpl3k init` takes a template, asks its questions, and writes the project:
 
 ```console
-$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
+$ tpl3k --trust init gh:pa-decarvalho/tpl3k//examples/python --project my-app
 $ cd my-app
 ```
 
@@ -22,8 +22,9 @@ the local folder, `.tpl3k/cache/`.
 ```toml
 # .tpl3k/project.toml
 [[layers]]
-src = "https://github.com/pa-decarvalho/tpl3k-template-example"
-version = "^2.0.0"
+src = "https://github.com/pa-decarvalho/tpl3k.git"
+path = "examples/python"
+version = "^0.19.0"
 [layers.answers]
 project_name = "my-app"
 use_click = true
@@ -107,7 +108,7 @@ then `tpl3k sync`.
 To read and answer them in a file instead, stop before the sync:
 
 ```console
-$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app --no-sync
+$ tpl3k init gh:pa-decarvalho/tpl3k//examples/python --project my-app --no-sync
 ```
 
 The manifest then holds the template's questions, as comments:
@@ -133,7 +134,7 @@ for one more template.
 the template's questions on `init` and `add`, before the first sync:
 
 ```console
-$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example \
+$ tpl3k --trust init gh:pa-decarvalho/tpl3k//examples/python \
     --project my-app -a project_name=my-app -a python_version=3.13
 ```
 
@@ -155,7 +156,7 @@ Homepage = "https://example.com"
 ```
 
 ```console
-$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example \
+$ tpl3k --trust init gh:pa-decarvalho/tpl3k//examples/python \
     --project my-app --answers-file answers.toml -a use_click=false
 ```
 
@@ -166,17 +167,17 @@ without an answer or a default is an error.
 Since tpl3k 0.16, `init` takes several templates too, the layers in that order, asked in one
 screen (a tab each). An answer without a prefix then goes to `[shared]`, seen
 by every template that asks it; `-a <layer>.<key>=<value>`, or a table named
-as the layer in the file, is that layer's only. With
-[tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci),
-made to go on top of the example:
+as the layer in the file, is that layer's only. With the three
+[examples](https://github.com/pa-decarvalho/tpl3k/tree/main/examples):
 
 ```console
-$ tpl3k --trust init gh:pa-decarvalho/tpl3k-template-example \
-    gh:pa-decarvalho/tpl3k-template-example-ci --project my-app \
-    -a project_name=my-app -a tpl3k-template-example-ci.coverage=80
+$ tpl3k --trust init gh:pa-decarvalho/tpl3k//examples/base \
+    gh:pa-decarvalho/tpl3k//examples/python \
+    gh:pa-decarvalho/tpl3k//examples/ci --project my-app \
+    -a project_name=my-app -a ci.ci_platform=gitlab
 ```
 
-![tpl3k init of two templates: the questions' screen, a tab each, then the files written](assets/init.gif)
+![tpl3k init of three templates: the questions' screen, a tab each, then the files written](assets/init.gif)
 
 A layer's answer wins over `[shared]`, also one from the file over an
 `--answer` without a prefix.
@@ -197,10 +198,11 @@ $ tpl3k upgrade      # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
 
-![tpl3k upgrade of a project: each layer in its tab, the CI one from 1.0.0 to 1.1.0 with its new question, then its migration](assets/upgrade.gif)
+![tpl3k upgrade of a project: each layer in its tab, from 0.18.0 to 0.19.0, a new question, then a migration](assets/upgrade.gif)
 
 `tpl3k diff` shows what a sync would write, and the commands it would run;
-`tpl3k upgrade --latest` goes past the range, to the newest release.
+`tpl3k upgrade --latest` goes past the range, to the newest release: from
+`^0.19.0` to 0.20.0, for example.
 A release whose [migrations](templates.md#migrations) or
 [hooks](templates.md#hooks) run commands needs `--trust` here too, unless
 its source is in `trusted_sources`.

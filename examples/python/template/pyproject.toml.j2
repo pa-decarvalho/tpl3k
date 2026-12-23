@@ -1,0 +1,51 @@
+{%- macro pair(name, value) -%}
+{{ name | tojson }} = {{ value | string | tojson }}
+{%- endmacro -%}
+[project]
+name = "{{ project_name }}"
+version = "0.1.0"
+requires-python = ">={{ python_version }},<4"
+{%- if author %}
+authors = [{ name = {{ author | tojson }} }]
+{%- endif %}
+{%- if keywords %}
+keywords = {{ keywords | tojson }}
+{%- endif %}
+dependencies = [
+{%- if use_click %}
+    "click>=8",
+{%- endif %}
+]
+{%- if urls %}
+
+[project.urls]
+{%- for name, url in urls | items %}
+{{ pair(name, url.rstrip('/')) }}
+{%- endfor %}
+{%- endif %}
+{%- if scripts %}
+
+[project.scripts]
+{%- for script in scripts %}
+{{ pair(script.name, script.target) }}
+{%- endfor %}
+{%- endif %}
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.12"]
+
+[build-system]
+requires = {{ build_requires | tojson }}
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = {{ line_length }}
+{%- if ruff_rules %}
+
+[tool.ruff.lint]
+select = {{ ruff_rules | tojson }}
+{%- endif %}
+
+[tool.coverage.report]
+fail_under = {{ coverage.fail_under }}
+show_missing = {{ coverage.show_missing | tojson }}

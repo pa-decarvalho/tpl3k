@@ -1,0 +1,7 @@
+import click
+
+
+@click.command()
+def main() -> None:
+    """Run {{ project_name }}."""
+    click.echo("{% include "greeting.j2" %}")

@@ -1,0 +1,7 @@
+{%- if use_click -%}
+from {{ package_name }}.cli import main
+
+main()
+{%- else -%}
+print("{% include "greeting.j2" %}")
+{%- endif %}

@@ -1,0 +1,10 @@
+# The questions' screen: its title and its colours, by role. One not given is tpl3k's own; the
+# user's `theme` wins over them.
+[screen]
+title = "PYTHON 3000"
+
+[screen.colors]
+selection = "#1e3a55"
+accent = "#ffd43b"
+secondary = "#5a9fd4"
+highlight = "#ffe873"

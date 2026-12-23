@@ -1,20 +1,14 @@
 # Several templates
 
 One project, three templates: `base` for what every project has, `python`
-for the package, `ci` for the GitLab pipeline. Here each has its own repository
-and its own releases; they can also share one, [a folder
-each](#several-templates-in-one-repository). Their sources:
-[tests/fixtures/layers](https://github.com/pa-decarvalho/tpl3k/tree/main/tests/fixtures/layers),
-run by tpl3k's own tests. Two templates to try for real:
-[tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example) and
-[tpl3k-template-example-ci](https://github.com/pa-decarvalho/tpl3k-template-example-ci),
-made to go on top of it (it reads the example's layer under its default name,
-`tpl3k-template-example`).
+for the package, `ci` for its checks in GitHub Actions or GitLab CI. They are
+tpl3k's own [examples](https://github.com/pa-decarvalho/tpl3k/tree/main/examples),
+run by its tests:
 
 ```console
-$ tpl3k init https://gitlab.example.com/templates/base \
-    https://gitlab.example.com/templates/python \
-    https://gitlab.example.com/templates/ci \
+$ tpl3k --trust init gh:pa-decarvalho/tpl3k//examples/base \
+    gh:pa-decarvalho/tpl3k//examples/python \
+    gh:pa-decarvalho/tpl3k//examples/ci \
     --project web-shop -a project_name=web-shop
 ```
 
@@ -28,38 +22,29 @@ it. `tpl3k add` adds a template later. The manifest:
 project_name = "web-shop"
 
 [[layers]]
-src = "https://gitlab.example.com/templates/base"
-version = "^1.0.0"
+src = "https://github.com/pa-decarvalho/tpl3k.git"
+path = "examples/base"
+version = "^0.19.0"
 
 [[layers]]
-src = "https://gitlab.example.com/templates/python"
-version = "^1.0.0"
+src = "https://github.com/pa-decarvalho/tpl3k.git"
+path = "examples/python"
+version = "^0.19.0"
 
 [[layers]]
-src = "https://gitlab.example.com/templates/ci"
-version = "^1.0.0"
+src = "https://github.com/pa-decarvalho/tpl3k.git"
+path = "examples/ci"
+version = "^0.19.0"
 ```
 
 ## Several templates in one repository
 
-A template can be in a folder of its repository, given after `//`, as deep as
-you want:
+The examples share one: each is a folder, given after `//`, as deep as you
+want. A template can also have its own repository, and its own versions:
 
 ```console
-$ tpl3k init https://gitlab.example.com/templates//base \
-    https://gitlab.example.com/templates//lang/python
-```
-
-```toml
-[[layers]]
-src = "https://gitlab.example.com/templates"
-path = "base"
-version = "^1.0.0"
-
-[[layers]]
-src = "https://gitlab.example.com/templates"
-path = "lang/python"
-version = "^1.0.0"
+$ tpl3k init https://gitlab.example.com/templates//lang/python \
+    https://gitlab.example.com/ci-template
 ```
 
 - `gh:<owner>/<repo>//<path>` and `gl:` work too. In the manifest, the folder
@@ -81,8 +66,8 @@ version = "^1.0.0"
 | --- | --- | --- |
 | `.editorconfig`, `taskfile.yml` | `base` | one layer |
 | `README.md` | `base` | `create-only`: yours after the first sync |
-| `src/`, `tests/`, `.config/ruff.toml`, `.taskfiles/` | `python` | one layer |
-| `.gitlab-ci.yml`, `.gitlab/ci/python.yml` | `ci` | one layer |
+| `src/`, `tests/`, `scripts/`, `.taskfiles/python.yml` | `python` | one layer |
+| `.github/workflows/checks.yml`, or `.gitlab-ci.yml` | `ci` | one layer |
 | `.gitignore` | all three | `append`: one block each |
 | `pyproject.toml` | `python`, `ci` | `deep-merge` |
 
@@ -100,12 +85,13 @@ package_name = "{{ package_name }}"
 python_version = "{{ python_version }}"
 ```
 
-`ci`, after it in the manifest, reads it and asks nothing:
+`ci`, after it in the manifest, reads it under that layer's name and does not
+ask it again:
 
 ```toml
 # ci: template/pyproject.toml.j2
-[tool.poetry.group.test.dependencies]
-pytest-cov = "^6.0.0"
+[dependency-groups]
+dev = ["pytest-cov>=6"]
 
 [tool.coverage.run]
 source = ["{{ layers.python.package_name }}"]
@@ -116,14 +102,14 @@ Both templates give `pyproject.toml` the same strategy:
 ```toml
 [files."pyproject.toml"]
 strategy = "deep-merge"
+lists = "union"
 ```
 
 In the project, `pytest-cov` lands next to `python`'s `pytest`:
 
 ```toml
-[tool.poetry.group.test.dependencies]
-pytest = "^8.3.4"
-pytest-cov = "^6.0.0"
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.12", "pytest-cov>=6"]
 
 [tool.coverage.run]
 source = ["web_shop"]
@@ -131,26 +117,20 @@ source = ["web_shop"]
 
 ## YAML: one file each
 
-`tpl3k` does not merge YAML. GitLab CI and Task do not need it: one layer
+`tpl3k` does not merge YAML. Task and GitLab CI do not need it: one layer
 writes the main file, which includes the others'.
-
-```yaml
-# ci: template/.gitlab-ci.yml
-include:
-  - local: .gitlab/ci/*.yml
-```
 
 ```yaml
 # base: template/taskfile.yml
 includes:
-  lint:
-    taskfile: .taskfiles/lint.yml
+  python:
+    taskfile: .taskfiles/python.yml
     optional: true
 ```
 
 ## Upgrade
 
-Each template is released on its own; `tpl3k upgrade` takes them all,
-`tpl3k upgrade ci` only one. Your own lines stay: a dependency in
-`pyproject.toml`, a line of `.gitignore` outside the blocks, a job in
-`.gitlab/ci/python.yml`.
+`tpl3k upgrade` takes every template, `tpl3k upgrade ci` only one
+(`--latest` past the range, as from `^0.19.0` to 0.20.0). Your own
+lines stay: a dependency in `pyproject.toml`, a line of `.gitignore` outside
+the blocks, a job in `.github/workflows/checks.yml`.
