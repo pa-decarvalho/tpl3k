@@ -1,3 +1,9 @@
+# [0.19.0](https://github.com/pa-decarvalho/tpl3k/compare/0.18.0...0.19.0) - 2026-12-23
+
+### 🚀 Features
+
+- several templates in one Git repository, a folder each (#258) [_(12094bdd)_](https://github.com/pa-decarvalho/tpl3k/commit/12094bdd976b8fe08fa5aae1fc4ff2165f8a369a)
+
 # [0.18.0](https://github.com/pa-decarvalho/tpl3k/compare/0.17.0...0.18.0) - 2026-12-23
 
 ### 🚀 Features
