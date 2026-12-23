@@ -70,7 +70,9 @@ version = "^1.0.0"
   release may bring nothing new to one of them.
 - A template that moves to a folder, or to another repository: change `src` and
   `path` in the manifest, keep the layer's name (`name = "…"`), then
-  `tpl3k sync`. The files and your changes stay.
+  `tpl3k sync`. The files and your changes stay. It counts as a first sync of
+  that layer: its questions are shown again, its `generate` hooks run, its
+  migrations do not. Run `tpl3k upgrade` before the move.
 - A `tpl3k` older than 0.19 refuses the manifest: "unknown field `path`".
 
 ## Who writes what

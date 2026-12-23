@@ -95,7 +95,7 @@ never fail on one. No message before a sync: the plan already shows what it does
   needs none. When migrations run, every hook that may run is checked first
   with them: no refusal once a `before` command changed the project.
 - The first sync of a layer, or of another template under its name (its
-  `src` changed): `on = "generate"` hooks run, `TPL3K_FIRST` is `true`.
+  `src` or `path` changed): `on = "generate"` hooks run, `TPL3K_FIRST` is `true`.
 
 ## Code
 
@@ -422,8 +422,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `commit`: Renovate's pattern reads `name`, `src`, `resolved_version` in a
   row. The versions are the repository's tags, shared; not tags per template
   (`python-1.2.0`), until someone needs them. A repository is fetched once per
-  command. `trusted_sources` compares `<src>//<path>`: a prefix can name the
-  repository or one folder, without a new option.
+  command. `trusted_sources` can also name a folder, `<src>//<folder>`, by
+  whole parts: `//base` is not `//base-evil`.
 - What the layer asks for: `version` (a tag, `v` prefix optional either
   way, else a semver range against the `[v]X.Y.Z` tags; a bare `X.Y.Z` is
   that version only, not `^X.Y.Z`), `branch` or `rev`, one of the three. No

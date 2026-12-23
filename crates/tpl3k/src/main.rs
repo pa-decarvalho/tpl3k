@@ -520,7 +520,7 @@ fn add_questions(
         }
         repo.read(&commit, path.as_deref())?.0
     } else {
-        template::read(&sync::template_folder(root, layer))?.0
+        template::read(&sync::template_folder(root, layer)?)?.0
     };
     // `<key>`, or `<layer>.<key>` with `init`: this layer's.
     let name = manifest.manifest().layers[index].name();
@@ -720,6 +720,12 @@ mod tests {
             ("https://h/t", "https://h/t", None),
             ("git+file:///x/t//a", "git+file:///x/t", Some("a")),
             ("git+../t//a", "git+../t", Some("a")),
+            // Nothing before it names a repository.
+            ("ssh://h//srv/t.git", "ssh://h//srv/t.git", None),
+            ("ssh://h//srv/t.git//a", "ssh://h//srv/t.git", Some("a")),
+            ("git+file:////srv/t", "git+file:////srv/t", None),
+            ("git+//srv/t", "git+//srv/t", None),
+            ("https://h/t.git//", "https://h/t.git", None),
             ("git+git@h:o/t.git//a", "git+git@h:o/t.git", Some("a")),
         ] {
             assert_eq!(split_folder(src), (url, path), "{src}");

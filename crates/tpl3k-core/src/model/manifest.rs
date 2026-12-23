@@ -56,7 +56,7 @@ impl Layer {
         last.strip_suffix(".git").unwrap_or(last)
     }
 
-    /// `src`, with `//<path>` when there is one: as given to `init`, for trust and messages.
+    /// `src`, with `//<path>` when there is one: as given to `init`, for the screen.
     pub fn source(&self) -> String {
         match &self.path {
             Some(path) => format!("{}//{path}", self.src),

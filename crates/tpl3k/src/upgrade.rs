@@ -8,7 +8,7 @@ use tpl3k_core::model::ManifestFile;
 use tpl3k_core::resolve::{self, Wanted};
 
 use crate::Format;
-use crate::git::{Git, is_git};
+use crate::git::{Git, is_git, redact};
 use crate::sync::{self, read_lock, write_atomic};
 
 /// Each Git layer: the locked version, the one `upgrade` gives (within the manifest's range)
@@ -35,8 +35,8 @@ pub fn outdated(manifest_path: &Path, git: Git, format: Format) -> Result<()> {
         let (current, wanted, latest) = match resolve::wanted(layer)? {
             Wanted::Tag(c) => {
                 let tags = repo.tags()?;
-                let wanted = resolve::pick_tag(&layer.src, c, &tags)?;
-                let latest = resolve::pick_tag(&layer.src, None, &tags)?;
+                let wanted = resolve::pick_tag(&redact(&layer.src), c, &tags)?;
+                let latest = resolve::pick_tag(&redact(&layer.src), None, &tags)?;
                 if wanted.is_none() && latest.is_none() {
                     // No release tag: the default branch, compared by commit.
                     let head = head("refs/tpl3k/HEAD")?;
@@ -116,8 +116,8 @@ pub fn upgrade(
             let repo = git.repo(&root, &layer.src)?;
             repo.fetch()?;
             let tags = repo.tags()?;
-            let wanted = resolve::pick_tag(&layer.src, constraint, &tags)?;
-            let latest = resolve::pick_tag(&layer.src, None, &tags)?;
+            let wanted = resolve::pick_tag(&redact(&layer.src), constraint, &tags)?;
+            let latest = resolve::pick_tag(&redact(&layer.src), None, &tags)?;
             // Already on the newest release, or past it with a pre-release: nothing to write.
             if resolve::highest(latest.clone(), wanted.clone()) == wanted {
                 continue;

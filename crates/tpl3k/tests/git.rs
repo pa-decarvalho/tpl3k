@@ -477,8 +477,38 @@ fn templates_in_folders_of_one_repository() {
     );
     assert_eq!(tpl3k(app, &["sync", "--no-input"], 0), "Up to date.\n");
 
+    // Never through a link, in Git or not.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("lang", all.join("link")).unwrap();
+        replace(
+            app,
+            ".tpl3k/project.toml",
+            "\"lang/python\"",
+            "\"link/python\"",
+        );
+        let (_, err) = tpl3k_in(app, d, &["sync", "--no-input"], 1);
+        assert!(err.contains("symlinks are not supported"), "{err}");
+        replace(
+            app,
+            ".tpl3k/project.toml",
+            "\"link/python\"",
+            "\"lang/python\"",
+        );
+        tag(all, "1.2.0");
+        let args = [
+            "add",
+            "git+../all//link/python",
+            "--name",
+            "x",
+            "--no-input",
+        ];
+        let (_, err) = tpl3k_in(app, d, &args, 1);
+        assert!(err.contains("no folder link/python"), "{err}");
+    }
+
     // No such folder, or a path that leaves the repository.
-    for (path, why) in [("nope", "no folder at"), ("../x", "leaves its folder")] {
+    for (path, why) in [("nope", "no folder nope"), ("../x", "leaves its folder")] {
         let src = format!("git+../all//{path}");
         let (_, err) = tpl3k_in(app, d, &["add", &src, "--no-input"], 1);
         assert!(err.contains(why), "{path}: {err}");

@@ -126,6 +126,8 @@ pub static CHANGED: AtomicBool = AtomicBool::new(false);
 pub struct Run {
     pub layer: String,
     pub src: String,
+    /// The template's folder in `src`.
+    pub path: Option<String>,
     /// What it is, for the messages: `migration 2.0.0, before`, `hook`.
     pub what: String,
     pub command: String,
@@ -210,9 +212,18 @@ pub fn local_source(root: &Path, src: &str) -> PathBuf {
     path
 }
 
-/// A local layer's template: its source, and its folder there.
-pub fn template_folder(root: &Path, layer: &Layer) -> PathBuf {
-    local_source(root, &layer.src).join(layer.path.as_deref().unwrap_or_default())
+/// A local layer's template: its source, and its folder there, not through a link (Git would
+/// not read one).
+pub fn template_folder(root: &Path, layer: &Layer) -> Result<PathBuf> {
+    let source = local_source(root, &layer.src);
+    let Some(path) = &layer.path else {
+        return Ok(source);
+    };
+    let dir = source.join(path);
+    if real(&dir).is_some_and(|real| real != dir) {
+        return Err(template::not_a_folder(&dir.display().to_string()));
+    }
+    Ok(dir)
 }
 
 /// The project's root: the folder above the manifest's `.tpl3k/`.
@@ -384,7 +395,7 @@ pub fn prepare_from(
             let read = repo.read(&commit, layer.path.as_deref())?;
             (version, Some(commit), read)
         } else {
-            (None, None, template::read(&template_folder(&root, layer))?)
+            (None, None, template::read(&template_folder(&root, layer)?)?)
         };
         sources.push((version, commit, spec, files));
     }
@@ -616,7 +627,8 @@ pub fn prepare_from(
             secrets.insert(layer.name().to_owned(), layer_secrets);
             let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
                 layer: layer.name().to_owned(),
-                src: layer.source(),
+                src: layer.src.clone(),
+                path: layer.path.clone(),
                 what,
                 command: command.clone(),
                 env,
@@ -911,12 +923,14 @@ fn trust<'a>(runs: impl Iterator<Item = &'a Run>, flag: bool) -> Result<()> {
     }
     let mut refused = Vec::new();
     for run in runs {
-        if crate::trust::trusted(&run.src)? {
+        if crate::trust::trusted(&run.src, run.path.as_deref())? {
             continue;
         }
+        let folder = run.path.iter().map(|p| format!("//{p}"));
+        let src = crate::git::redact(&run.src) + &folder.collect::<String>();
         refused.push(format!(
-            "  {}, {} ({}): {}",
-            run.layer, run.what, run.src, run.command
+            "  {}, {} ({src}): {}",
+            run.layer, run.what, run.command
         ));
     }
     if refused.is_empty() {
@@ -1312,6 +1326,22 @@ fn set_executable(_: &Path, _: bool) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_refusal_hides_the_credentials() {
+        let run = super::Run {
+            layer: "t".into(),
+            src: "https://ci:secret@h.invalid/t.git".into(),
+            path: Some("a".into()),
+            what: "hook".into(),
+            command: "true".into(),
+            env: Vec::new(),
+        };
+        let err = super::trust([&run].into_iter(), false).unwrap_err();
+        let err = err.to_string();
+        assert!(err.contains("h.invalid/t.git//a"), "{err}");
+        assert!(!err.contains("secret"), "{err}");
+    }
+
     #[test]
     fn a_source_from_a_folder_not_created_yet() {
         let dir = tempfile::tempdir().unwrap();

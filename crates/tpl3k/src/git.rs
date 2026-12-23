@@ -38,13 +38,22 @@ pub fn is_git(src: &str) -> bool {
 }
 
 /// A source given on the command line, with the template's folder in its repository:
-/// `<source>//<path>`. Only for Git: in a local path, `//` is `/`.
+/// `<source>//<path>`. Only for Git: in a local path, `//` is `/`. A `//` before the
+/// repository's own path is part of the source, as in `ssh://host//srv/tpl.git`.
 pub fn split_folder(src: &str) -> (&str, Option<&str>) {
-    let start = src.find("://").map_or(0, |i| i + 3);
-    match src[start..].find("//") {
-        Some(i) => {
-            let path = src[start + i + 2..].trim_end_matches('/');
-            (&src[..start + i], Some(path))
+    let (scheme, rest) = match src.split_once("://") {
+        Some((scheme, rest)) => (scheme.trim_start_matches("git+"), rest),
+        None => ("", src.strip_prefix("git+").unwrap_or(src)),
+    };
+    let start = src.len() - rest.len();
+    let named = |before: &str| match scheme {
+        "" | "file" => !before.is_empty(),
+        _ => before.contains('/'), // after the host
+    };
+    match rest.match_indices("//").find(|(i, _)| named(&rest[..*i])) {
+        Some((i, _)) => {
+            let path = rest[i + 2..].trim_matches('/');
+            (&src[..start + i], Some(path).filter(|p| !p.is_empty()))
         }
         None => (src, None),
     }
@@ -139,7 +148,7 @@ impl Repo {
     pub fn resolve(&self, layer: &Layer) -> Result<(Option<String>, String)> {
         let (version, rev) = match resolve::wanted(layer)? {
             Wanted::Tag(constraint) => {
-                match resolve::pick_tag(&layer.src, constraint, &self.tags()?)? {
+                match resolve::pick_tag(&redact(&layer.src), constraint, &self.tags()?)? {
                     Some(tag) => (Some(tag.clone()), format!("refs/tags/{tag}")),
                     None => (None, "refs/tpl3k/HEAD".to_owned()),
                 }
@@ -185,7 +194,10 @@ impl Repo {
                 "--end-of-options",
                 &tree,
             ])
-            .wrap_err_with(|| format!("{}: no folder at {tree}", self.shown))?;
+            .wrap_err_with(|| match path {
+                Some(path) => format!("{}: no folder {path} at {commit}", self.shown),
+                None => format!("{}: cannot read {commit}", self.shown),
+            })?;
         let mut specs = Vec::new();
         let mut includes = Vec::new();
         let mut listed = Vec::new();
