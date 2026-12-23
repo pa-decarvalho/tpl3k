@@ -1,3 +1,9 @@
+# [0.20.0](https://github.com/pa-decarvalho/tpl3k/compare/0.19.0...0.20.0) - 2026-12-23
+
+### 🚀 Features
+
+- --restore on another layer's file names that layer (#264) [_(04a45a79)_](https://github.com/pa-decarvalho/tpl3k/commit/04a45a7958ead6afcd854e2eff269e85f9da85a2)
+
 # [0.19.0](https://github.com/pa-decarvalho/tpl3k/compare/0.18.0...0.19.0) - 2026-12-23
 
 ### 🚀 Features
