@@ -319,7 +319,7 @@ These colours are the default's.
 - The title is 40 characters at most: letters, digits, spaces and ASCII
   punctuation. It is in big letters when the terminal has the room and each
   character has one (`A` to `Z`, `0` to `9`, `-`, `.`), else in plain text.
-  `tpl3k` stays on its right.
+  `tpl3k` stays on its right, with its version under it when the title is big.
 - A text colour too close to `background`, `popup` or `selection` is an
   error: for a light theme, give them all.
 - With several templates, the first one that has a `[screen]` gives both.

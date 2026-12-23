@@ -29,7 +29,8 @@ const VIOLET: Color = Color::Rgb(0x2b, 0x10, 0x55);
 const CANCEL: &str = " [ Cancel ] ";
 const GENERATE: &str = " Generate ▶ ";
 const DONE: &str = " Done ▶ ";
-const MARK: &str = " tpl3k ";
+/// Beside another title: what asks, and its version when the title has two lines.
+const MARK: [&str; 2] = [" tpl3k ", concat!(" ", env!("CARGO_PKG_VERSION"), " ")];
 
 pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen) {
     frame.render_widget(Block::new().style(Style::new().bg(BG)), frame.area());
@@ -38,8 +39,11 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
     // The logo, else the title on one line; a short terminal keeps its rows for the questions.
     // Another title keeps `tpl3k` on its right (#255): a template cannot pass for another tool.
     let name = screen.title.as_deref().unwrap_or(TITLE);
-    let mark = if screen.title.is_some() { MARK } else { "" };
-    let room = usize::from(area.width).saturating_sub(mark.len());
+    let mark = match screen.title {
+        Some(_) => MARK[0].len().max(MARK[1].len()),
+        None => 0,
+    };
+    let room = usize::from(area.width).saturating_sub(mark);
     let logo = logo(name).filter(|l| l[0].width() <= room && area.height >= 14);
     let [head, top, tabs, refused, body, bottom, foot] = Layout::vertical([
         Constraint::Length(if logo.is_some() { 2 } else { 1 }),
@@ -56,12 +60,12 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
         Some(lines) => frame.render_widget(Paragraph::new(lines.to_vec()), head),
         None => frame.render_widget(title(name, room), head),
     }
-    let [_, right] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(MARK.len() as u16)]).areas(head);
-    if !mark.is_empty() {
+    if mark > 0 {
+        let mark = Constraint::Length(u16::try_from(mark).unwrap_or(0));
+        let [_, right] = Layout::horizontal([Constraint::Min(0), mark]).areas(head);
+        let lines = Paragraph::new(MARK.map(Line::raw).to_vec()).right_aligned();
         frame.render_widget(Clear, right);
-        let mark = Paragraph::new(mark).style(fg(DIM).bg(BG));
-        frame.render_widget(mark, right);
+        frame.render_widget(lines.style(fg(DIM).bg(BG)), right);
     }
     neon(frame, top, "━");
     // The layers asked in silver, a click away; the others, already generated, dimmed.
@@ -1175,6 +1179,7 @@ default = []
             "{second}"
         );
         assert!(first.ends_with(" tpl3k "), "{first}");
+        assert!(second.ends_with(MARK[1]), "{second}");
         for (name, width, height, expected) in [
             ("Équipe", 80, 20, " É q u i p e "),
             ("Acme CI", 80, 12, " A c m e   C I "),
@@ -1186,7 +1191,7 @@ default = []
             assert!(second.starts_with("━"), "{second}");
         }
         let long = "A".repeat(40);
-        assert!(title(&long, 20, 20).0.ends_with("A tpl3k "));
+        assert!(title(&long, 20, 20).0.ends_with("A  tpl3k "));
         assert!(!line(&drawn(None, Colors::Rgb, &default, 80, 20), 0).contains("tpl3k"));
 
         // Every colour is the palette's; the neon line goes from its accent to its secondary.
