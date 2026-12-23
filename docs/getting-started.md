@@ -241,6 +241,26 @@ file: keep what you want, remove the markers; for a binary, delete the
 `.tpl3k-new`. That is all: `tpl3k status` no longer shows it in conflict, and
 the next `tpl3k sync` records it in the lock (commit it).
 
+## Start over
+
+A project without its lock is [an existing project](adopt.md) for `tpl3k`. To
+get the templates' files back as if for the first time, for example after a
+messy merge:
+
+1. Run `tpl3k upgrade`: starting over takes the newest version
+   `project.toml` allows, but runs no migration and leaves the files a newer
+   template dropped.
+2. Commit, and copy the files Git ignores, as a `.env`.
+3. Delete `.tpl3k/project.lock` and the files you want as the template has
+   them. Those you keep are treated
+   [as in an existing project](adopt.md#what-happens-to-your-files): remove
+   their conflict markers first.
+4. Run `tpl3k sync` (`--trust` if the templates have hooks). The answers in
+   `project.toml` stay; at a prompt, the other questions are asked again.
+
+The hooks run as after a first `init`; if the sync writes a conflict, they are
+only listed, for you to run once it is solved.
+
 ## Check it in CI
 
 `tpl3k check` never asks and changes nothing; it fails (exit code `3`) when

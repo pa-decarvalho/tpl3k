@@ -47,7 +47,8 @@ say), the sync goes on with a warning, as without the rule. A path named
 exactly that no layer renders gets a warning too: a typo? Remove a
 layer from the manifest and the next sync deletes its files you have not
 changed, and keeps and reports the others. `sync <name>` writes only
-that layer's files. A full example:
+that layer's files, but renders them all: it can ask another layer's missing
+answers, and saves them. A full example:
 [Several templates](several-templates.md).
 
 ## Answers

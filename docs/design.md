@@ -406,10 +406,16 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `--restore` with it stays in that layer: a deleted file of another one is an
   error that gives the command for its layer (#82), not restored anyway, which
   would mix the two options.
+  A layer left out can still ask its missing answers at a prompt, saved in the
+  manifest (#80): rendering it needs them, and the next full sync does not ask
+  again (but for a secret, never saved). Rejected: failing there, which stops
+  a sync where nothing is wrong; not saving them, which asks again each time.
 
 - A project that already exists needs no option (#109): its files have no
   base, so the "new" rows of the table apply. Rejected: `init --adopt`, a
   second way to do the same.
+- Starting over needs no command either (#172): without the lock, the same
+  rows apply. Rejected: Copier's `recopy`.
 
 ## Git sources
 
