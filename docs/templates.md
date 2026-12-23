@@ -291,6 +291,47 @@ In a project, answers that must change together are changed in
 `.tpl3k/project.toml`, then `tpl3k sync`, or together in `tpl3k upgrade`'s
 screen.
 
+## The questions' screen
+
+A template can give the screen its name and its colours. In `template.toml`,
+or in a file of its own:
+
+```toml
+# .tpl3k/template.d/theme.toml
+[screen]
+title = "ACME PLATFORM"
+
+[screen.colors]            # the ones to change; the others stay the default's
+background = "#14141c"
+popup = "#120a2c"
+selection = "#2b1055"      # the selected row
+text = "#eef1f6"
+label = "#c9ced6"          # the questions' names
+muted = "#8a90a0"          # the defaults, the help
+accent = "#ff3d8b"         # the questions' frame, the current tab, the button
+secondary = "#22d3c5"      # the popups' frame, the answers changed
+highlight = "#ffd23f"      # the headers, the keys
+error = "#ff5555"
+```
+
+These colours are the default's.
+
+- The title is 40 characters at most: letters, digits, spaces and ASCII
+  punctuation. It is in big letters when the terminal has the room and each
+  character has one (`A` to `Z`, `0` to `9`, `-`, `.`), else in plain text.
+  `tpl3k` stays on its right, with its version under it when the title is big.
+- A text colour too close to `background`, `popup` or `selection` is an
+  error: for a light theme, give them all. Checked as written: 256 colours
+  round them, try yours with `TERM=xterm-256color COLORTERM=` too.
+- With several templates, the first one that has a `[screen]` gives both.
+- The user's `theme` wins over the colours
+  ([getting started](getting-started.md)). They need 256 colours or more: a
+  terminal of 16 keeps the default's.
+
+The same file in `~/.config/tpl3k/themes/` is a user's theme. An older tpl3k
+refuses a template with a `[screen]`, wherever it is: set `min_tool_version`
+to the release you write the template with.
+
 ## Several layers
 
 A project can stack templates. A question of the same name in several of

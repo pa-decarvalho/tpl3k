@@ -11,7 +11,7 @@ use ratatui::crossterm::event::{
     PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
-use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
+use tpl3k_core::model::{Palette, Question, QuestionType, ScreenSpec, TemplateSpec};
 
 use state::{Form, Outcome, Screen};
 
@@ -41,6 +41,8 @@ pub struct Context<'a> {
     pub folder: Option<String>,
     /// `--color always` (`Some(true)`) or `never`.
     pub color: Option<bool>,
+    /// The title and the colours of the first layer that has a `[screen]` (#255).
+    pub look: Option<&'a ScreenSpec>,
 }
 
 /// What the user generates with.
@@ -78,11 +80,19 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     }
     // The user's theme (#229), read only when the screen opens: a mistake in the config does
     // not stop a sync that asks nothing.
-    let theme = match at.color {
-        Some(false) => Some("none".to_owned()),
-        _ => crate::trust::theme().map_err(|e| io::Error::other(e.to_string()))?,
+    let theme = crate::trust::theme().map_err(|e| io::Error::other(e.to_string()))?;
+    let colors = match at.color {
+        Some(false) => draw::Colors::None,
+        always => draw::Colors::detect(theme.as_deref(), always.is_some()),
     };
-    let colors = draw::Colors::detect(theme.as_deref(), at.color == Some(true));
+    let own = match theme.as_deref() {
+        None | Some("3000" | "terminal" | "none") => None,
+        Some(name) => {
+            Some(crate::trust::theme_file(name).map_err(|e| io::Error::other(e.to_string()))?)
+        }
+    };
+    let (title, palette) = look(theme.is_some(), own.as_ref(), at.look);
+    screen.title = title;
     let mut terminal = ratatui::try_init()?;
     // Without the mouse, the keys still work; without bracketed paste, a paste comes as keys.
     let _ = execute!(io::stdout(), EnableMouseCapture);
@@ -93,7 +103,7 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     let outcome = (|| loop {
         terminal.draw(|f| {
             draw::draw(f, at, pages, &mut screen);
-            draw::paint(f.buffer_mut(), colors);
+            draw::paint(f.buffer_mut(), colors, &palette);
         })?;
         let outcome = match event::read()? {
             // Windows also sends the key's release.
@@ -115,6 +125,20 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     Ok((outcome? == Outcome::Generate).then(|| filled(&screen)))
 }
 
+/// The title and the colours: the user's theme file's, else the template's; a theme the user
+/// `chose` keeps the template's colours out, not its title.
+fn look(
+    chose: bool,
+    own: Option<&ScreenSpec>,
+    template: Option<&ScreenSpec>,
+) -> (Option<String>, Palette) {
+    let title = own.and_then(|s| s.title.as_ref());
+    let title = title.or_else(|| template.and_then(|s| s.title.as_ref()));
+    let from = if chose { own } else { template };
+    let colors = from.and_then(|s| s.colors.clone());
+    (title.cloned(), colors.unwrap_or_default())
+}
+
 /// The folder's row: a text, `--project` by default.
 pub(crate) fn folder_question(folder: &str) -> Question {
     Question {
@@ -129,5 +153,33 @@ pub(crate) fn folder_question(folder: &str) -> Question {
         when: None,
         secret: false,
         fields: Default::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_users_theme_wins() {
+        let spec = |text: &str| toml::from_str::<ScreenSpec>(text).unwrap();
+        let template = spec("title = \"ACME\"\n[colors]\naccent = \"#ff6600\"");
+        let acme = Some("ACME".to_owned());
+        let orange = template.colors.clone().unwrap();
+        assert_eq!(look(false, None, None), (None, Palette::default()));
+        assert_eq!(look(false, None, Some(&template)), (acme.clone(), orange));
+        // `theme = "3000"`, chosen.
+        let (title, colors) = look(true, None, Some(&template));
+        assert_eq!((title, colors), (acme.clone(), Palette::default()));
+        // The user's file, whole: not mixed with the template's colours.
+        let mine = spec("[colors]\nerror = \"#ff9999\"");
+        let (title, colors) = look(true, Some(&mine), Some(&template));
+        assert_eq!((title, colors), (acme, mine.colors.unwrap()));
+        let mine = spec("title = \"Mine\"");
+        let (title, colors) = look(true, Some(&mine), Some(&template));
+        assert_eq!(
+            (title.as_deref(), colors),
+            (Some("Mine"), Palette::default())
+        );
     }
 }

@@ -482,7 +482,16 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   colour: its own theme, light or dark, gives the screen its colours, as
   lazygit's or htop's) and `none` (also `NO_COLOR`, `--color never`;
   `--color always` wins over `NO_COLOR`, as a flag over the environment).
-  Not themes of the user's own colours: `terminal` covers "my colours". The
+  A template's title and colours (#255), `[screen]`: the first layer that has
+  one gives both. The user's `theme` wins over the colours, `3000` written
+  too. A user's own theme, left out in #229, is the same file in
+  `~/.config/tpl3k/themes/`: one format, once templates needed it. Ten
+  colours by role, each optional; one that could not be read on its
+  background is refused (a contrast under 2.5), so a light theme gives them
+  all. Not in 16 colours: the fixed choice stays readable. The title in big
+  letters when they fit and each is drawn, else plain; no control nor
+  invisible character, and `tpl3k` kept on its right, as a template is not
+  trusted to name the tool that asks. The
   theme is read and checked only when the screen opens: a mistake in it
   stops neither a sync that asks nothing nor a trust check.
   The keys (#222), the same everywhere: Esc never quits in one press (a

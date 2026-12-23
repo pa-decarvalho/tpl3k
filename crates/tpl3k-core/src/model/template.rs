@@ -7,7 +7,7 @@ use globset::{Glob, GlobMatcher};
 use indexmap::IndexMap;
 use serde::Deserialize;
 
-use super::Strategy;
+use super::{ScreenSpec, Strategy};
 use crate::Error;
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +38,8 @@ pub struct TemplateSpec {
     /// Commands run after a sync that wrote the layer's files, in order.
     #[serde(default)]
     pub hooks: Vec<Hook>,
+    /// The questions' screen: its title, its colours.
+    pub screen: Option<ScreenSpec>,
     /// The files of `INCLUDES`, by path in it: what `{% include %}` and `{% import %}` read,
     /// from memory only. Set by the reader, after `parse_with`.
     #[serde(skip)]
@@ -69,6 +71,7 @@ struct Part {
     migrations: Vec<Migration>,
     #[serde(default)]
     hooks: Vec<Hook>,
+    screen: Option<ScreenSpec>,
 }
 
 /// A template's manifest, and the folder of the files that complete it.
@@ -545,6 +548,10 @@ impl TemplateSpec {
                 crate::render::check_syntax(when).map_err(bad)?;
             }
         }
+        if let Some(why) = spec.screen.as_ref().and_then(ScreenSpec::mistake) {
+            let file = file("screen", "");
+            return Err(Error::InvalidTemplate(format!("[screen] of {file}: {why}")));
+        }
         if let Some(check) = spec.checks.iter().find(|c| c.error.trim().is_empty()) {
             let at = &check.at;
             return Err(Error::InvalidTemplate(format!("{at} has an empty `error`")));
@@ -633,6 +640,16 @@ impl TemplateSpec {
             self.checks.append(&mut part.checks);
             self.migrations.append(&mut part.migrations);
             self.hooks.append(&mut part.hooks);
+            if let Some(screen) = part.screen {
+                let id = ("screen".to_owned(), String::new());
+                if self.screen.replace(screen).is_some() {
+                    let first = from.get(&id).map_or(TEMPLATE, String::as_str);
+                    return Err(Error::InvalidTemplate(format!(
+                        "[screen] is in both {first} and {path}"
+                    )));
+                }
+                from.insert(id, path);
+            }
         }
         Ok(from)
     }
@@ -732,6 +749,17 @@ mod tests {
             .ends_with(
                 "[files] a is in both .tpl3k/template.d/a.toml and .tpl3k/template.d/b.toml"
             )
+        );
+        let screen = "[screen]\ntitle = \"ACME\"\n";
+        let spec = parse(&[("a.toml", screen)]).unwrap();
+        assert_eq!(spec.screen.unwrap().title.as_deref(), Some("ACME"));
+        assert!(err(&[("a.toml", screen), ("b.toml", screen)]).ends_with(
+            "[screen] is in both .tpl3k/template.d/a.toml and .tpl3k/template.d/b.toml"
+        ));
+        let e = err(&[("a.toml", "[screen]\ntitle = \"\"\n")]);
+        assert!(
+            e.contains("[screen] of .tpl3k/template.d/a.toml: `title` is"),
+            "{e}"
         );
         for bad in ["[template]\nname = \"x\"\n", "x"] {
             let e = err(&[("a.toml", bad)]);

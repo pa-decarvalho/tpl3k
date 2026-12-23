@@ -9,7 +9,7 @@ use ratatui::widgets::{
     Block, BorderType, Cell, Clear, Padding, Paragraph, Row, Table, Tabs, Wrap,
 };
 use ratatui_textarea::{DataCursor, TextArea};
-use tpl3k_core::model::{Question, QuestionType};
+use tpl3k_core::model::{Palette, Question, QuestionType, Rgb};
 
 use super::state::{Field, Focus, Form, Mode, Screen, plain};
 use super::{Context, Page};
@@ -29,15 +29,24 @@ const VIOLET: Color = Color::Rgb(0x2b, 0x10, 0x55);
 const CANCEL: &str = " [ Cancel ] ";
 const GENERATE: &str = " Generate ▶ ";
 const DONE: &str = " Done ▶ ";
+/// Beside another title: what asks, and its version when the title has two lines.
+const MARK: [&str; 2] = [" tpl3k ", concat!(" ", env!("CARGO_PKG_VERSION"), " ")];
 
 pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen) {
     frame.render_widget(Block::new().style(Style::new().bg(BG)), frame.area());
     let page = &pages[screen.forms[screen.tab].0];
     let area = frame.area();
     // The logo, else the title on one line; a short terminal keeps its rows for the questions.
-    let wide = logo()[0].width() <= usize::from(area.width) && area.height >= 14;
+    // Another title keeps `tpl3k` on its right (#255): a template cannot pass for another tool.
+    let name = screen.title.as_deref().unwrap_or(TITLE);
+    let mark = match screen.title {
+        Some(_) => MARK[0].len().max(MARK[1].len()),
+        None => 0,
+    };
+    let room = usize::from(area.width).saturating_sub(mark);
+    let logo = logo(name).filter(|l| l[0].width() <= room && area.height >= 14);
     let [head, top, tabs, refused, body, bottom, foot] = Layout::vertical([
-        Constraint::Length(if wide { 2 } else { 1 }),
+        Constraint::Length(if logo.is_some() { 2 } else { 1 }),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -47,9 +56,16 @@ pub fn draw(frame: &mut Frame, at: &Context, pages: &[Page], screen: &mut Screen
     ])
     .areas(frame.area());
 
-    match wide {
-        true => frame.render_widget(Paragraph::new(logo().to_vec()), head),
-        false => frame.render_widget(title(), head),
+    match logo {
+        Some(lines) => frame.render_widget(Paragraph::new(lines.to_vec()), head),
+        None => frame.render_widget(title(name, room), head),
+    }
+    if mark > 0 {
+        let mark = Constraint::Length(u16::try_from(mark).unwrap_or(0));
+        let [_, right] = Layout::horizontal([Constraint::Min(0), mark]).areas(head);
+        let lines = Paragraph::new(MARK.map(Line::raw).to_vec()).right_aligned();
+        frame.render_widget(Clear, right);
+        frame.render_widget(lines.style(fg(DIM).bg(BG)), right);
     }
     neon(frame, top, "━");
     // The layers asked in silver, a click away; the others, already generated, dimmed.
@@ -423,6 +439,8 @@ fn popup(frame: &mut Frame, body: Rect, form: &mut Form) {
                     (false, false) => "○ ",
                 };
                 let line = Line::from(vec![
+                    // Not by its background alone: a theme's may be close to the popup's.
+                    Span::styled(if i == *at { "▌" } else { " " }, fg(PINK)),
                     Span::styled(mark, fg(if on { TEAL } else { DIM })),
                     Span::styled(field.q.label(i), fg(CHROME)),
                 ]);
@@ -628,8 +646,15 @@ impl Colors {
     }
 }
 
-/// The frame's colours as the terminal has them, once drawn.
-pub fn paint(buffer: &mut Buffer, colors: Colors) {
+/// The frame's colours, the theme's constants once drawn, as the palette and the terminal have
+/// them. The 16 colours have no room for a palette: the theme's fixed choice stays readable.
+pub fn paint(buffer: &mut Buffer, colors: Colors, palette: &Palette) {
+    let own = *palette != Palette::default() && matches!(colors, Colors::Rgb | Colors::Indexed);
+    if own {
+        for cell in &mut buffer.content {
+            (cell.fg, cell.bg) = (themed(cell.fg, palette), themed(cell.bg, palette));
+        }
+    }
     if colors == Colors::Rgb {
         return;
     }
@@ -644,6 +669,43 @@ pub fn paint(buffer: &mut Buffer, colors: Colors) {
             (cell.fg, cell.bg) = (fewer(cell.fg, colors, false), fewer(cell.bg, colors, true));
         }
     }
+}
+
+/// The palette's colour for one of the theme's.
+fn themed(c: Color, palette: &Palette) -> Color {
+    let Color::Rgb(red, ..) = c else { return c };
+    let rgb = |Rgb([r, g, b])| Color::Rgb(r, g, b);
+    match c {
+        BG => rgb(palette.background),
+        POPUP => rgb(palette.popup),
+        VIOLET => rgb(palette.selection),
+        CHROME => rgb(palette.text),
+        SILVER => rgb(palette.label),
+        DIM => rgb(palette.muted),
+        PINK => rgb(palette.accent),
+        TEAL => rgb(palette.secondary),
+        YELLOW => rgb(palette.highlight),
+        RED => rgb(palette.error),
+        // The logo's: no key of its own, nor a mix that no contrast check has seen.
+        ORANGE => rgb(palette.accent),
+        // The neon line, from PINK to TEAL: its red says how far.
+        _ => {
+            let far = f32::from(0xff - red) / f32::from(0xffu8 - 0x22);
+            mix(palette.accent.0, palette.secondary.0, far.min(1.0))
+        }
+    }
+}
+
+/// The colour at `t`, 0 to 1, between two.
+fn mix(from: [u8; 3], to: [u8; 3], t: f32) -> Color {
+    let at = |k: usize| {
+        let (a, b) = (f32::from(from[k]), f32::from(to[k]));
+        // Between two bytes: in 0..=255.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let c = (a + (b - a) * t).round() as u8;
+        c
+    };
+    Color::Rgb(at(0), at(1), at(2))
 }
 
 /// An RGB colour in the 256 or the 16 colours.
@@ -749,63 +811,102 @@ fn panel(title: &str, color: Color) -> Block<'static> {
         ))
 }
 
-/// The letters' colors: chrome, then the sunset.
-const CHROME_LETTERS: [Color; 9] = [
-    CHROME, CHROME, CHROME, SILVER, SILVER, SILVER, DIM, DIM, DIM,
-];
-const SUNSET: [Color; 4] = [YELLOW, ORANGE, ORANGE, PINK];
+const TITLE: &str = "TEMPLATOR 3000";
 
-/// TEMPLATOR 3000 in half blocks, two lines, as ratatui's own logo: each letter 4 pixels high.
-/// The `0` square, not to be read as the `O`.
-const LOGO: [[&str; 2]; 13] = [
-    ["▀▀██▀▀", "  ██  "],
-    ["██▀▀", "█▄▄▄"],
-    ["█▄ ▄█", "█ ▀ █"],
-    ["█▀▀▄", "█▀▀ "],
-    ["█   ", "█▄▄▄"],
-    ["▄▀▀▄", "█▀▀█"],
-    ["▀▀██▀▀", "  ██  "],
-    ["▄▀▀▄", "▀▄▄▀"],
-    ["█▀▀▄", "█▀▀▄"],
-    ["▀▀█▀", "▄▄█▀"],
-    ["█▀▀█", "█▄▄█"],
-    ["█▀▀█", "█▄▄█"],
-    ["█▀▀█", "█▄▄█"],
-];
+/// The title's letters and their colours: chrome, then the last word in the sunset.
+fn letters(title: &str) -> Vec<(char, Color)> {
+    let chars: Vec<char> = title.trim().chars().collect();
+    let last = chars.iter().rposition(|c| *c == ' ').map_or(0, |i| i + 1);
+    let color = |i: usize| match i.checked_sub(last) {
+        // `last - 1`: without the space.
+        None => [CHROME, SILVER, DIM][(i * 3 / (last - 1)).min(2)],
+        Some(0) => YELLOW,
+        Some(_) if i + 1 == chars.len() => PINK,
+        Some(_) => ORANGE,
+    };
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (*c, color(i)))
+        .collect()
+}
 
-/// The logo's two lines, each letter its color.
-fn logo() -> [Line<'static>; 2] {
-    let colors = CHROME_LETTERS.into_iter().chain(SUNSET);
-    [0, 1].map(|row| {
-        let mut spans = vec![Span::raw(" ")];
-        for (i, (letter, color)) in LOGO.iter().zip(colors.clone()).enumerate() {
-            let gap = match i {
-                8 => "   ",
-                12 => "",
-                _ => " ",
-            };
-            spans.push(Span::styled(format!("{}{gap}", letter[row]), fg(color)));
-        }
-        Line::from(spans)
+/// A letter in half blocks, two lines, as ratatui's own logo: 4 pixels high. The `0` square, not
+/// to be read as the `O`. An accented letter, for one, has none.
+fn big(letter: char) -> Option<[&'static str; 2]> {
+    Some(match letter.to_ascii_uppercase() {
+        'A' => ["▄▀▀▄", "█▀▀█"],
+        'B' => ["█▄▄ ", "█▄▄▀"],
+        'C' => ["▄▀▀▀", "▀▄▄▄"],
+        'D' => ["█▀▀▄", "█▄▄▀"],
+        'E' => ["██▀▀", "█▄▄▄"],
+        'F' => ["██▀▀", "█   "],
+        'G' => ["▄▀▀▀", "▀▄▄█"],
+        'H' => ["█  █", "█▀▀█"],
+        'I' => ["██", "██"],
+        'J' => ["   █", "▀▄▄▀"],
+        'K' => ["█ ▄▀", "█▀▄ "],
+        'L' => ["█   ", "█▄▄▄"],
+        'M' => ["█▄ ▄█", "█ ▀ █"],
+        'N' => ["█▄ █", "█ ▀█"],
+        'O' => ["▄▀▀▄", "▀▄▄▀"],
+        'P' => ["█▀▀▄", "█▀▀ "],
+        'Q' => ["▄▀▀▄", "▀▄█▄"],
+        'R' => ["█▀▀▄", "█▀▀▄"],
+        'S' => ["▄▀▀▀", "▄▄▄▀"],
+        'T' => ["▀▀██▀▀", "  ██  "],
+        'U' => ["█  █", "▀▄▄▀"],
+        'V' => ["█   █", " ▀▄▀ "],
+        'W' => ["█   █", "█▄▀▄█"],
+        'X' => ["▀▄▄▀", "▄▀▀▄"],
+        'Y' => ["▀▄ ▄▀", "  █  "],
+        'Z' => ["▀▀▀█▀", "▄█▄▄▄"],
+        '0' => ["█▀▀█", "█▄▄█"],
+        '1' => ["▄█ ", "▄█▄"],
+        '2' => ["▀▀▀▄", "▄█▄▄"],
+        '3' => ["▀▀█▀", "▄▄█▀"],
+        '4' => ["█  █", "▀▀▀█"],
+        '5' => ["█▀▀▀", "▄▄▄▀"],
+        '6' => ["█▄▄▄", "█▄▄█"],
+        '7' => ["▀▀▀█", "  █ "],
+        '8' => ["█▄▄█", "█▄▄█"],
+        '9' => ["█▀▀█", "▀▀▀█"],
+        '-' => ["▄▄▄", "   "],
+        '.' => [" ", "▄"],
+        ' ' => [" ", " "],
+        _ => return None,
     })
 }
 
-/// TEMPLATOR 3000 on one line, its letters spaced: chrome, then the sunset.
-fn title() -> Line<'static> {
-    let (chrome, sunset) = (CHROME_LETTERS, SUNSET);
-    let letters = "TEMPLATOR"
-        .chars()
-        .zip(chrome)
-        .chain("3000".chars().zip(sunset));
-    let mut spans = vec![Span::raw(" ")];
-    for (c, color) in letters {
-        let gap = if c == 'R' { "   " } else { " " };
-        spans.push(Span::styled(
-            format!("{c}{gap}"),
-            fg(color).add_modifier(Modifier::BOLD),
-        ));
+/// The title in big letters, on two lines; none when one of them is not drawn.
+fn logo(title: &str) -> Option<[Line<'static>; 2]> {
+    let letters = letters(title);
+    let mut lines = [Line::raw(" "), Line::raw(" ")];
+    for (i, (letter, color)) in letters.iter().enumerate() {
+        let gap = if i + 1 == letters.len() { "" } else { " " };
+        for (line, half) in lines.iter_mut().zip(big(*letter)?) {
+            line.push_span(Span::styled(format!("{half}{gap}"), fg(*color)));
+        }
     }
-    Line::from(spans)
+    Some(lines)
+}
+
+/// The title on one line, its letters spaced when they fit in `width`.
+fn title(title: &str, width: usize) -> Line<'static> {
+    let line = |gap: &str| {
+        let mut line = Line::raw(" ");
+        for (c, color) in letters(title) {
+            let style = fg(color).add_modifier(Modifier::BOLD);
+            line.push_span(Span::styled(format!("{c}{gap}"), style));
+        }
+        line
+    };
+    let spaced = line(" ");
+    if spaced.width() <= width {
+        spaced
+    } else {
+        line("")
+    }
 }
 
 /// A line going from pink to teal, cell by cell.
@@ -818,16 +919,9 @@ fn neon(frame: &mut Frame, area: Rect, symbol: &str) {
     let buf = frame.buffer_mut();
     for x in 0..area.width {
         let t = f32::from(x) / f32::from(area.width.max(2) - 1);
-        let mix = |k: usize| {
-            let (a, b) = (f32::from(from[k]), f32::from(to[k]));
-            // Between two bytes: in 0..=255.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let c = (a + (b - a) * t).round() as u8;
-            c
-        };
         buf[(area.x + x, area.y)]
             .set_symbol(symbol)
-            .set_fg(Color::Rgb(mix(0), mix(1), mix(2)));
+            .set_fg(mix(from, to, t));
     }
 }
 
@@ -943,7 +1037,7 @@ default = []
             terminal
                 .draw(|f| {
                     draw(f, &context(), &pages, &mut screen);
-                    paint(f.buffer_mut(), colors);
+                    paint(f.buffer_mut(), colors, &Palette::default());
                 })
                 .unwrap();
             terminal.backend().buffer().clone()
@@ -1025,6 +1119,11 @@ default = []
                 .collect::<String>()
         };
         let (first, second) = (line(0), line(1));
+        let colors: Vec<_> = letters(TITLE).into_iter().map(|(_, c)| c).collect();
+        assert_eq!(colors[..3], [CHROME; 3]);
+        assert_eq!(colors[3..6], [SILVER; 3]);
+        assert_eq!(colors[6..9], [DIM; 3]);
+        assert_eq!(colors[10..], [YELLOW, ORANGE, ORANGE, PINK]);
         assert!(first.starts_with(" ▀▀██▀▀ ██▀▀ █▄ ▄█"), "{first}");
         assert!(second.starts_with("   ██   █▄▄▄ █ ▀ █"), "{second}");
         assert!(
@@ -1044,6 +1143,90 @@ default = []
         }
     }
 
+    #[test]
+    fn another_title_and_palette() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let pages = [page(&spec)];
+        let palette = "background = \"#fdf6e3\"\npopup = \"#eee8d5\"\nselection = \"#d5e5f5\"\n\
+                       text = \"#002b36\"\nlabel = \"#073642\"\nmuted = \"#586e75\"\n\
+                       accent = \"#b03060\"\nsecondary = \"#006060\"\nhighlight = \"#705000\"\n\
+                       error = \"#a00000\"";
+        let palette: Palette = toml::from_str(palette).unwrap();
+        let drawn = |title: Option<&str>, colors, palette: &Palette, width: u16, height: u16| {
+            let form = Form::new(&spec, &given, &toml::Table::new(), None);
+            let mut screen = Screen::new(vec![form], 0);
+            screen.title = title.map(str::to_owned);
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|f| {
+                    draw(f, &context(), &pages, &mut screen);
+                    paint(f.buffer_mut(), colors, palette);
+                })
+                .unwrap();
+            terminal.backend().buffer().clone()
+        };
+        let line = |buffer: &Buffer, y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        };
+        // Big letters when each is drawn and they fit, else one line; `tpl3k` always.
+        let default = Palette::default();
+        let title = |title, width, height| {
+            let buffer = drawn(Some(title), Colors::Rgb, &default, width, height);
+            (line(&buffer, 0), line(&buffer, 1))
+        };
+        let (first, second) = title("Acme CI", 80, 20);
+        assert!(
+            first.starts_with(" ▄▀▀▄ ▄▀▀▀ █▄ ▄█ ██▀▀   ▄▀▀▀ ██ "),
+            "{first}"
+        );
+        assert!(
+            second.starts_with(" █▀▀█ ▀▄▄▄ █ ▀ █ █▄▄▄   ▀▄▄▄ ██ "),
+            "{second}"
+        );
+        assert!(first.ends_with(" tpl3k "), "{first}");
+        assert!(second.ends_with(MARK[1]), "{second}");
+        for (name, width, height, expected) in [
+            ("Équipe", 80, 20, " É q u i p e "),
+            ("Acme CI", 80, 12, " A c m e   C I "),
+            ("Acme CI", 20, 20, " Acme CI "),
+        ] {
+            let (first, second) = title(name, width, height);
+            assert!(first.starts_with(expected), "{first}");
+            assert!(first.ends_with(" tpl3k "), "{first}");
+            assert!(second.starts_with("━"), "{second}");
+        }
+        let long = "A".repeat(40);
+        assert!(title(&long, 20, 20).0.ends_with("A  tpl3k "));
+        assert!(!line(&drawn(None, Colors::Rgb, &default, 80, 20), 0).contains("tpl3k"));
+
+        // Every colour is the palette's; the neon line goes from its accent to its secondary.
+        let own = drawn(None, Colors::Rgb, &palette, 80, 20);
+        let rgb = |Rgb([r, g, b])| Color::Rgb(r, g, b);
+        assert_eq!(own[(0, 0)].bg, rgb(palette.background));
+        assert_eq!(own[(0, 2)].fg, rgb(palette.accent));
+        assert_eq!(own[(79, 2)].fg, rgb(palette.secondary));
+        let backs = [palette.background, palette.popup, palette.selection];
+        let marks = [palette.accent, palette.secondary, palette.highlight];
+        for cell in &own.content {
+            let known = backs.iter().chain(&marks).any(|c| rgb(*c) == cell.bg);
+            assert!(known, "{cell:?}");
+        }
+        // The default palette is the theme's constants.
+        let same = drawn(None, Colors::Rgb, &default, 80, 20);
+        for cell in &same.content {
+            assert_eq!(themed(cell.bg, &default), cell.bg);
+            if cell.symbol() != "━" && cell.symbol() != "─" && cell.fg != ORANGE {
+                assert_eq!(themed(cell.fg, &default), cell.fg);
+            }
+        }
+        // The 16 colours keep the fixed choice.
+        let ansi = |palette| drawn(None, Colors::Ansi, palette, 80, 20);
+        assert_eq!(ansi(&palette), ansi(&default));
+    }
+
     fn context() -> Context<'static> {
         Context {
             layers: vec!["base", "python"],
@@ -1051,6 +1234,7 @@ default = []
             refused: None,
             folder: None,
             color: None,
+            look: None,
         }
     }
 
@@ -1152,7 +1336,7 @@ default = []
         at.refused = Some("n: c1 is refused\nby a check".into());
         let text = screen(form, &spec, &at).0.join("\n");
         assert!(text.contains("✗ n: c1 is refused · by a check"), "{text}");
-        assert!(text.contains("○ c26"), "{text}");
+        assert!(text.contains("▌○ c26"), "{text}");
     }
 
     #[test]

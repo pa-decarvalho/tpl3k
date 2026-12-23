@@ -1,9 +1,11 @@
 //! Which templates may run commands on this machine (#159): `--trust`, or a prefix of their
-//! source in `trusted_sources` of the user's config; the config's `theme` (#229).
+//! source in `trusted_sources` of the user's config; the config's `theme` (#229) and
+//! the theme files next to it (#255).
 
 use std::path::PathBuf;
 
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
+use tpl3k_core::model::ScreenSpec;
 
 /// `$XDG_CONFIG_HOME/tpl3k/config.toml`, else `~/.config/tpl3k/config.toml`, on every system.
 pub fn config_path() -> Option<PathBuf> {
@@ -69,8 +71,17 @@ fn sources(config: &toml::Table) -> std::result::Result<Vec<&str>, String> {
 fn theme_of(config: &toml::Table) -> std::result::Result<Option<String>, String> {
     match config.get("theme").map(|v| v.as_str()) {
         None => Ok(None),
-        Some(Some(theme @ ("3000" | "terminal" | "none"))) => Ok(Some(theme.to_owned())),
-        Some(_) => Err(r#"theme is "3000", "terminal" or "none""#.into()),
+        // A file's name, never a path.
+        Some(Some(theme))
+            if !theme.is_empty()
+                && theme.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) =>
+        {
+            Ok(Some(theme.to_owned()))
+        }
+        Some(_) => Err(
+            r#"theme is "3000", "terminal", "none" or the name of a file in themes/, without .toml"#
+                .into(),
+        ),
     }
 }
 
@@ -83,6 +94,19 @@ pub fn trusted(src: &str) -> Result<bool> {
 /// The config's `theme` for the questions' screen, if any.
 pub fn theme() -> Result<Option<String>> {
     theme_of(&config()?).map_err(|why| at(&why))
+}
+
+/// `themes/<name>.toml`, next to the config: `[screen]`, as a template's.
+pub fn theme_file(name: &str) -> Result<ScreenSpec> {
+    let dir = user_dir("XDG_CONFIG_HOME", ".config").unwrap_or_default();
+    let path = dir.join("themes").join(format!("{name}.toml"));
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        at(&format!(
+            "theme {name:?} is not \"3000\", \"terminal\" or \"none\", and {} cannot be read: {e}",
+            path.display()
+        ))
+    })?;
+    ScreenSpec::parse(&text).map_err(|why| miette!("{}: {why}", path.display()))
 }
 
 /// A mistake in the config, with its path.
@@ -116,7 +140,7 @@ mod tests {
         assert_eq!(super::theme_of(&ok).unwrap().as_deref(), Some("terminal"));
         assert_eq!(super::sources(&ok).unwrap(), ["gh:org/"]);
         // A wrong theme stops the screen, not the trust check.
-        let wrong = super::checked("trusted_sources = [\"gh:org/\"]\ntheme = \"dark\"").unwrap();
+        let wrong = super::checked("trusted_sources = [\"gh:org/\"]\ntheme = \"../dark\"").unwrap();
         assert!(super::theme_of(&wrong).unwrap_err().contains("theme is"));
         assert_eq!(super::sources(&wrong).unwrap(), ["gh:org/"]);
         let bad = super::checked("trusted_sources = \"gh:org/\"").unwrap();
@@ -126,6 +150,14 @@ mod tests {
                 .unwrap_err()
                 .contains("unknown key")
         );
+    }
+
+    #[test]
+    fn a_theme_is_a_name() {
+        for name in ["", "../x", "a/b", "/x", "x.toml"] {
+            let config = toml::Table::from_iter([("theme".to_owned(), name.into())]);
+            assert!(super::theme_of(&config).is_err(), "{name}");
+        }
     }
 
     #[test]
