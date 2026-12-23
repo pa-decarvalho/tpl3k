@@ -206,6 +206,12 @@ pub enum Error {
         help("tpl3k status lists the generated files")
     )]
     NothingToRestore(String),
+    #[error("{path} belongs to layer {layer:?}, not to the one synced: nothing to restore")]
+    #[diagnostic(
+        code(tpl3k::sync::restore),
+        help("tpl3k sync {layer} --restore {path}")
+    )]
+    RestoreOtherLayer { path: String, layer: String },
     #[error("{path}: {reason}")]
     #[diagnostic(code(tpl3k::resolve))]
     CannotResolve { path: String, reason: &'static str },
