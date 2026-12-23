@@ -676,11 +676,14 @@ The work is in #11.
   Linux binaries are static (musl), whatever the distribution's glibc.
   The Mac binaries and wheels are built on `macos-latest`, both targets
   from its arm64, as ripgrep and uv do (#157). GitHub sometimes gives no
-  macOS runner in time (0.11.1 took three attempts): `retry.yml` reruns a
-  tag's publication whose build was cancelled, twice at most, in one job (a
-  rerun asked with the workflow token may start no workflow); the publish
-  tasks skip what a registry already has. Not a run cancelled by hand (it
-  ends `cancelled`, not `failure`), nor a build that failed. The x86_64
+  macOS runner in time (0.11.1 took three attempts): `retry.yml` reruns once
+  a tag's publication, or the release pull request's build, whose build was
+  cancelled; the end of that attempt starts it again, three attempts at most
+  (#259). Before, it looped in one job, as a rerun asked with the workflow
+  token was thought to start no workflow: it does, so several ran at once.
+  The publish tasks skip what a registry already has. Not a run cancelled by
+  hand (it ends `cancelled`, not `failure`), nor a build that failed, nor a
+  run that is not its branch's last: it would cancel the newer one. The x86_64
   binary is started under Rosetta. Rejected: building them on Linux with
   zig (cargo-zigbuild, `maturin --zig`, tested in #157), two more tools and
   a binary never started on a Mac before it is published.
