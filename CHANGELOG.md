@@ -1,3 +1,11 @@
+# [0.18.0](https://github.com/pa-decarvalho/tpl3k/compare/0.17.0...0.18.0) - 2026-12-23
+
+### 🚀 Features
+
+- a title and themes for the questions' screen, from a template or the user (#256) [_(a3ba74c9)_](https://github.com/pa-decarvalho/tpl3k/commit/a3ba74c9abc6668b3ea2b5fd08d42775a15296ca)
+
+- a tab for a template with no question (#249) [_(b356ce38)_](https://github.com/pa-decarvalho/tpl3k/commit/b356ce38a24236825068851d8cbb896eb14712bc)
+
 # [0.17.0](https://github.com/pa-decarvalho/tpl3k/compare/0.16.0...0.17.0) - 2026-12-20
 
 ### 🚀 Features
