@@ -126,6 +126,8 @@ pub static CHANGED: AtomicBool = AtomicBool::new(false);
 pub struct Run {
     pub layer: String,
     pub src: String,
+    /// The template's folder in `src`.
+    pub path: Option<String>,
     /// What it is, for the messages: `migration 2.0.0, before`, `hook`.
     pub what: String,
     pub command: String,
@@ -208,6 +210,20 @@ pub fn local_source(root: &Path, src: &str) -> PathBuf {
         }
     }
     path
+}
+
+/// A local layer's template: its source, and its folder there, not through a link (Git would
+/// not read one).
+pub fn template_folder(root: &Path, layer: &Layer) -> Result<PathBuf> {
+    let source = local_source(root, &layer.src);
+    let Some(path) = &layer.path else {
+        return Ok(source);
+    };
+    let dir = source.join(path);
+    if real(&dir).is_some_and(|real| real != dir) {
+        return Err(template::not_a_folder(&dir.display().to_string()));
+    }
+    Ok(dir)
 }
 
 /// The project's root: the folder above the manifest's `.tpl3k/`.
@@ -376,14 +392,10 @@ pub fn prepare_from(
                         repo.resolve(layer)?
                     }
                 };
-            let read = repo.read(&commit)?;
+            let read = repo.read(&commit, layer.path.as_deref())?;
             (version, Some(commit), read)
         } else {
-            (
-                None,
-                None,
-                template::read(&local_source(&root, &layer.src))?,
-            )
+            (None, None, template::read(&template_folder(&root, layer)?)?)
         };
         sources.push((version, commit, spec, files));
     }
@@ -400,7 +412,7 @@ pub fn prepare_from(
         .iter()
         .map(|layer| {
             let locked = old.layers.iter().find(|l| l.name == layer.name());
-            locked.is_none_or(|l| l.src != layer.src)
+            locked.is_none_or(|l| !layer.is_locked_as(l))
         })
         .collect();
     // `sync <name>`: the other layers stay as locked, their commands wait.
@@ -464,7 +476,7 @@ pub fn prepare_from(
                     .filter(|_| !first[index])
                     .and_then(|l| l.resolved_version.clone())
                     .filter(|from| Some(from) != version.as_ref()),
-                src: layer.src.clone(),
+                src: layer.source(),
             }
         })
         .collect();
@@ -616,11 +628,12 @@ pub fn prepare_from(
             let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
                 layer: layer.name().to_owned(),
                 src: layer.src.clone(),
+                path: layer.path.clone(),
                 what,
                 command: command.clone(),
                 env,
             };
-            if let Some(l) = locked.filter(|l| synced && l.src == layer.src) {
+            if let Some(l) = locked.filter(|l| synced && layer.is_locked_as(l)) {
                 let (from, to) = (l.resolved_version.as_deref(), version.as_deref());
                 let env = vec![
                     ("TPL3K_VERSION_FROM", from.unwrap_or_default().to_owned()),
@@ -669,6 +682,7 @@ pub fn prepare_from(
                 src: layer.src.clone(),
                 resolved_version: version.clone(),
                 commit: commit.clone(),
+                path: layer.path.clone(),
                 answers: answers
                     .into_iter()
                     .filter(|(name, _)| !secret(name))
@@ -756,7 +770,9 @@ pub fn prepare_from(
         let rebuilt = (|| -> Result<(Tree, Tree)> {
             // The commit being synced: already read.
             let synced = rendered.iter().find(|(_, _, layer, _, _)| {
-                layer.src == locked.src && layer.commit.as_ref() == Some(commit)
+                layer.src == locked.src
+                    && layer.path == locked.path
+                    && layer.commit.as_ref() == Some(commit)
             });
             let both = |spec, files| -> Result<(Tree, Tree)> {
                 let shown = match layer_secrets.is_empty() {
@@ -772,7 +788,7 @@ pub fn prepare_from(
             if !repo.has(commit) {
                 repo.fetch()?;
             }
-            let (spec, files) = repo.read(commit)?;
+            let (spec, files) = repo.read(commit, locked.path.as_deref())?;
             both(&spec, &files)
         })();
         match rebuilt {
@@ -907,12 +923,14 @@ fn trust<'a>(runs: impl Iterator<Item = &'a Run>, flag: bool) -> Result<()> {
     }
     let mut refused = Vec::new();
     for run in runs {
-        if crate::trust::trusted(&run.src)? {
+        if crate::trust::trusted(&run.src, run.path.as_deref())? {
             continue;
         }
+        let folder = run.path.iter().map(|p| format!("//{p}"));
+        let src = crate::git::redact(&run.src) + &folder.collect::<String>();
         refused.push(format!(
-            "  {}, {} ({}): {}",
-            run.layer, run.what, run.src, run.command
+            "  {}, {} ({src}): {}",
+            run.layer, run.what, run.command
         ));
     }
     if refused.is_empty() {
@@ -1308,6 +1326,22 @@ fn set_executable(_: &Path, _: bool) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_refusal_hides_the_credentials() {
+        let run = super::Run {
+            layer: "t".into(),
+            src: "https://ci:secret@h.invalid/t.git".into(),
+            path: Some("a".into()),
+            what: "hook".into(),
+            command: "true".into(),
+            env: Vec::new(),
+        };
+        let err = super::trust([&run].into_iter(), false).unwrap_err();
+        let err = err.to_string();
+        assert!(err.contains("h.invalid/t.git//a"), "{err}");
+        assert!(!err.contains("secret"), "{err}");
+    }
+
     #[test]
     fn a_source_from_a_folder_not_created_yet() {
         let dir = tempfile::tempdir().unwrap();

@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
 
-use super::TemplateSpec;
+use super::{LockLayer, TemplateSpec};
 use crate::Error;
 
 #[derive(Debug, Default, Deserialize)]
@@ -27,6 +27,8 @@ pub struct Manifest {
 #[serde(deny_unknown_fields)]
 pub struct Layer {
     pub src: String,
+    /// The template's folder in `src`, by default its root (#257).
+    pub path: Option<String>,
     name: Option<String>,
     /// Exact tag or semver range, resolved against the Git tags.
     pub version: Option<String>,
@@ -37,10 +39,13 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// The `name`, else the last segment of `src` without `.git`.
+    /// The `name`, else the last segment of `path`, else of `src` without `.git`.
     pub fn name(&self) -> &str {
         if let Some(name) = &self.name {
             return name;
+        }
+        if let Some(path) = &self.path {
+            return path.rsplit('/').next().unwrap_or(path);
         }
         let last = self
             .src
@@ -49,6 +54,19 @@ impl Layer {
             .next();
         let last = last.unwrap_or(&self.src);
         last.strip_suffix(".git").unwrap_or(last)
+    }
+
+    /// `src`, with `//<path>` when there is one: as given to `init`, for the screen.
+    pub fn source(&self) -> String {
+        match &self.path {
+            Some(path) => format!("{}//{path}", self.src),
+            None => self.src.clone(),
+        }
+    }
+
+    /// Whether `locked` is this template: the same source and folder.
+    pub fn is_locked_as(&self, locked: &LockLayer) -> bool {
+        self.src == locked.src && self.path == locked.path
     }
 }
 
@@ -91,6 +109,9 @@ impl ManifestFile {
             let refs = [&layer.version, &layer.branch, &layer.rev];
             if refs.iter().filter(|r| r.is_some()).count() > 1 {
                 return Err(Error::LayerRef(layer.name().to_owned()));
+            }
+            if let Some(path) = &layer.path {
+                crate::render::check_path(path)?;
             }
             if !names.insert(layer.name()) {
                 return Err(Error::DuplicateLayer(layer.name().to_owned()));
@@ -225,12 +246,16 @@ impl ManifestFile {
     pub fn add_layer(
         &mut self,
         src: &str,
+        path: Option<&str>,
         name: Option<&str>,
         version: Option<&str>,
     ) -> Result<(), Error> {
         use toml_edit::{Item, Value, value};
         let mut layer = toml_edit::Table::new();
         layer.insert("src", value(src));
+        if let Some(path) = path {
+            layer.insert("path", value(path));
+        }
         if let Some(name) = name {
             layer.insert("name", value(name));
         }
@@ -660,9 +685,9 @@ default = { x = 1 }
         )
         .unwrap();
         let before = m.to_string();
-        m.add_layer("b", None, None).unwrap();
+        m.add_layer("b", None, None, None).unwrap();
         m.add_questions(&spec).unwrap();
-        m.add_layer("c", None, None).unwrap();
+        m.add_layer("c", None, None, None).unwrap();
         let text = m.to_string();
         assert!(text.starts_with(&before), "{text}");
         assert!(
@@ -742,7 +767,7 @@ default = { x = 1 }
     fn add_remove_and_shared_keep_the_rest() {
         let text = "# mine\n[shared]\nx = 1 # kept\n\n[[layers]]\nsrc = \"../a\"\n";
         let mut m = ManifestFile::parse(text).unwrap();
-        m.add_layer("../b", Some("bee"), Some("^1")).unwrap();
+        m.add_layer("../b", None, Some("bee"), Some("^1")).unwrap();
         m.set_shared("y", &toml::Value::from("z"));
         let out = m.to_string();
         assert!(
@@ -757,7 +782,7 @@ default = { x = 1 }
         assert_eq!(names, ["a", "bee"]);
         // A name taken: refused.
         assert!(matches!(
-            m.add_layer("x/a", None, None),
+            m.add_layer("x/a", None, None, None),
             Err(Error::DuplicateLayer(_))
         ));
         m.remove_layer(0);
@@ -767,13 +792,13 @@ default = { x = 1 }
 
         // Inline layers stay inline; no layers yet: [[layers]].
         let mut m = ManifestFile::parse("layers = [{ src = \"../a\" }]\n").unwrap();
-        m.add_layer("../b", None, None).unwrap();
+        m.add_layer("../b", None, None, None).unwrap();
         assert_eq!(
             m.to_string(),
             "layers = [{ src = \"../a\" }, { src = \"../b\" }]\n"
         );
         let mut m = ManifestFile::new(None);
-        m.add_layer("../b", None, None).unwrap();
+        m.add_layer("../b", None, None, None).unwrap();
         assert!(m.to_string().ends_with("\n[[layers]]\nsrc = \"../b\"\n"));
     }
 

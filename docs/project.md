@@ -32,7 +32,7 @@ strategy = "create-only"
 
 Each `[[layers]]` entry is a template, rendered in the manifest's order with
 its own answers and version; a layer's name is its `name`, else the last part
-of its `src`. Two layers rendering the same path is an error before any
+of its `path`, else of its `src`. Two layers rendering the same path is an error before any
 write, naming both, unless both give it `append` or both `deep-merge`:
 the project gives the file to one of them.
 
@@ -70,6 +70,9 @@ pattern.
 or a local path, relative to the project's root. The `git` command does the
 fetching: your SSH keys and credential helpers apply. A URL's credentials
 never show in messages.
+
+`path` is the template's folder in `src`, when it is not at its root:
+[several templates in one repository](several-templates.md#several-templates-in-one-repository).
 
 The layer asks for one of:
 

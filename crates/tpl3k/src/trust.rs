@@ -85,10 +85,15 @@ fn theme_of(config: &toml::Table) -> std::result::Result<Option<String>, String>
     }
 }
 
-/// Whether the config trusts `src`: one of its `trusted_sources` starts it.
-pub fn trusted(src: &str) -> Result<bool> {
+/// Whether the config trusts the template: one of its `trusted_sources` starts `src`, or is
+/// `<src>//<folder>`, the template's `path` or a folder above it.
+pub fn trusted(src: &str, path: Option<&str>) -> Result<bool> {
     let config = config()?;
-    Ok(allowed(&sources(&config).map_err(|why| at(&why))?, src))
+    Ok(allowed(
+        &sources(&config).map_err(|why| at(&why))?,
+        src,
+        path,
+    ))
 }
 
 /// The config's `theme` for the questions' screen, if any.
@@ -117,8 +122,8 @@ fn at(why: &str) -> miette::Report {
     miette!("{path}: {why}")
 }
 
-/// Whether one of `prefixes` starts `src`.
-fn allowed(prefixes: &[&str], src: &str) -> bool {
+/// Whether one of `prefixes` starts `src`, or names `path` in it, by whole folders.
+fn allowed(prefixes: &[&str], src: &str, path: Option<&str>) -> bool {
     // Git resolves `..` and `%2e` before it fetches: a path with them could leave the prefix.
     let dots = src.split(['/', '\\']).any(|s| s == ".." || s == ".");
     if dots || src.to_lowercase().contains("%2e") {
@@ -127,9 +132,18 @@ fn allowed(prefixes: &[&str], src: &str) -> bool {
     // `git+` says how to fetch, not where.
     let bare = |s: &str| s.strip_prefix("git+").unwrap_or(s).to_owned();
     let src = bare(src);
-    prefixes
-        .iter()
-        .any(|prefix| !prefix.is_empty() && src.starts_with(&bare(prefix)))
+    let path = path.map(|p| format!("{p}/"));
+    prefixes.iter().any(|prefix| {
+        let prefix = bare(prefix);
+        let folder = prefix
+            .strip_prefix(&src)
+            .and_then(|rest| rest.strip_prefix("//"))
+            .map(|folder| format!("{}/", folder.trim_end_matches('/')));
+        !prefix.is_empty() && src.starts_with(&prefix)
+            || folder
+                .zip(path.as_ref())
+                .is_some_and(|(folder, path)| path.starts_with(&folder))
+    })
 }
 
 #[cfg(test)]
@@ -162,12 +176,28 @@ mod tests {
 
     #[test]
     fn a_prefix_of_the_source() {
-        let allowed = |src| super::allowed(&["https://github.com/org/"], src);
+        let allowed = |src| super::allowed(&["https://github.com/org/"], src, None);
         assert!(allowed("https://github.com/org/tpl"));
         assert!(allowed("git+https://github.com/org/tpl"));
         assert!(!allowed("https://github.com/org-evil/tpl"));
         assert!(!allowed("https://github.com/org/../evil/tpl"));
         assert!(!allowed("https://github.com/org/%2E%2E/evil/tpl"));
-        assert!(!super::allowed(&[""], "anything"));
+        assert!(!super::allowed(&[""], "anything", None));
+    }
+
+    #[test]
+    fn a_folder_of_the_source() {
+        let allowed = |prefix, path| super::allowed(&[prefix], "https://h/t.git", path);
+        for prefix in [
+            "https://h/t.git",
+            "https://h/t.git//a",
+            "git+https://h/t.git//a/",
+        ] {
+            assert!(allowed(prefix, Some("a")), "{prefix}");
+            assert!(allowed(prefix, Some("a/b")), "{prefix}");
+        }
+        for path in [None, Some("a-evil"), Some("b/a")] {
+            assert!(!allowed("https://h/t.git//a", path), "{path:?}");
+        }
     }
 }

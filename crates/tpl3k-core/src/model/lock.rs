@@ -38,6 +38,9 @@ pub struct LockLayer {
     pub resolved_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// The template's folder in `src`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     /// Every answer, defaults included.
     pub answers: toml::Table,
     /// The template's `[exports]`, rendered: the later layers' `layers.<name>`.

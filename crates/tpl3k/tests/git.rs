@@ -391,6 +391,160 @@ fn base_python_and_ci() {
     tpl3k(app, &["check"], 0);
 }
 
+/// Several templates in one repository, a folder each (#257): one fetch, one version.
+#[test]
+fn templates_in_folders_of_one_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (all, app) = (&d.join("all"), &d.join("app"));
+    fs::create_dir(app).unwrap();
+    let tag = |repo: &Path, tag: &str| {
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-qm", tag]);
+        git(repo, &["tag", tag]);
+    };
+    copy_dir(&Path::new(LAYERS).join("base"), &all.join("base"));
+    copy_dir(&Path::new(LAYERS).join("python"), &all.join("lang/python"));
+    // A template at the root too: a folder never reads it.
+    copy_dir(&Path::new(LAYERS).join("ci"), all);
+    git(all, &["init", "-q"]);
+    tag(all, "1.0.0");
+
+    let args = [
+        "--verbose",
+        "init",
+        "git+../all//base",
+        "git+../all//lang/python/",
+        "-a",
+        "project_name=web-shop",
+    ];
+    let (_, err) = tpl3k_in(app, d, &args, 0);
+    assert_eq!(err.matches(" fetch ").count(), 1, "{err}");
+    let project = read(app, ".tpl3k/project.toml");
+    for layer in ["base", "lang/python"] {
+        let layer = format!("src = \"git+../all\"\npath = \"{layer}\"\nversion = \"^1.0.0\"\n");
+        assert!(project.contains(&layer), "{project}");
+    }
+    let lock = read(app, ".tpl3k/project.lock");
+    assert!(lock.contains("name = \"python\"\n"), "{lock}");
+    assert!(lock.contains("path = \"lang/python\"\n"), "{lock}");
+    assert!(app.join("src/web_shop").exists() && !app.join(".gitlab-ci.yml").exists());
+
+    // A release: the local change stays, from a fresh clone too (the bases are read again).
+    replace(
+        app,
+        "pyproject.toml",
+        "dependencies = []",
+        "dependencies = [\"httpx\"]",
+    );
+    replace(
+        &all.join("lang/python/template"),
+        "pyproject.toml.j2",
+        "^0.12.0",
+        "^0.14.0",
+    );
+    tag(all, "1.1.0");
+    assert!(tpl3k(app, &["outdated"], 0).contains("python: 1.0.0 -> 1.1.0"));
+    clone_only(app);
+    tpl3k(app, &["upgrade"], 0);
+    let pyproject = read(app, "pyproject.toml");
+    assert!(
+        pyproject.contains("[\"httpx\"]") && pyproject.contains("^0.14.0"),
+        "{pyproject}"
+    );
+
+    // The template moves to a repository of its own, then back: files and changes stay.
+    copy_dir(&all.join("lang/python"), &d.join("python"));
+    git(&d.join("python"), &["init", "-q"]);
+    tag(&d.join("python"), "1.1.0");
+    let folder = "src = \"git+../all\"\npath = \"lang/python\"";
+    for (from, to) in [
+        (folder, "src = \"git+../python\""),
+        ("src = \"git+../python\"", folder),
+    ] {
+        replace(app, ".tpl3k/project.toml", from, to);
+        assert_eq!(tpl3k(app, &["sync", "--no-input"], 0), "Up to date.\n");
+        assert_eq!(read(app, "pyproject.toml"), pyproject);
+        tpl3k(app, &["check"], 0);
+    }
+
+    // The same folder without Git.
+    replace(
+        app,
+        ".tpl3k/project.toml",
+        &format!("{folder}\nversion = \"^1.0.0\""),
+        "src = \"../all\"\npath = \"lang/python\"",
+    );
+    assert_eq!(tpl3k(app, &["sync", "--no-input"], 0), "Up to date.\n");
+
+    // Never through a link, in Git or not.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("lang", all.join("link")).unwrap();
+        replace(
+            app,
+            ".tpl3k/project.toml",
+            "\"lang/python\"",
+            "\"link/python\"",
+        );
+        let (_, err) = tpl3k_in(app, d, &["sync", "--no-input"], 1);
+        assert!(err.contains("symlinks are not supported"), "{err}");
+        replace(
+            app,
+            ".tpl3k/project.toml",
+            "\"link/python\"",
+            "\"lang/python\"",
+        );
+        tag(all, "1.2.0");
+        let args = [
+            "add",
+            "git+../all//link/python",
+            "--name",
+            "x",
+            "--no-input",
+        ];
+        let (_, err) = tpl3k_in(app, d, &args, 1);
+        assert!(err.contains("no folder link/python"), "{err}");
+    }
+
+    // No such folder, or a path that leaves the repository.
+    for (path, why) in [("nope", "no folder nope"), ("../x", "leaves its folder")] {
+        let src = format!("git+../all//{path}");
+        let (_, err) = tpl3k_in(app, d, &["add", &src, "--no-input"], 1);
+        assert!(err.contains(why), "{path}: {err}");
+    }
+}
+
+/// `trusted_sources` names a repository, or a folder of it.
+#[test]
+fn a_folder_is_trusted_by_its_repository_or_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, config) = (&dir.path().join("all"), &dir.path().join("config"));
+    let template = repo.join("a");
+    fs::create_dir_all(template.join(".tpl3k")).unwrap();
+    fs::create_dir_all(template.join("template")).unwrap();
+    let spec = "[template]\nname = \"t\"\n[[hooks]]\ncommand = \"git --version\"\n";
+    fs::write(template.join(".tpl3k/template.toml"), spec).unwrap();
+    fs::write(template.join("template/x"), "1\n").unwrap();
+    git(repo, &["init", "-q"]);
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-qm", "1"]);
+    let url = repo.to_string_lossy().replace('\\', "/");
+    fs::create_dir_all(config.join("tpl3k")).unwrap();
+    for (n, (trusted, code)) in [("", 0), ("//a", 0), ("//b", 1)].into_iter().enumerate() {
+        let list = format!("trusted_sources = [\"{url}{trusted}\"]\n");
+        fs::write(config.join("tpl3k/config.toml"), list).unwrap();
+        let args = [
+            "init",
+            &format!("git+{url}//a"),
+            "--project",
+            &format!("p{n}"),
+        ];
+        let (_, err) = tpl3k_in(dir.path(), config, &args, code);
+        assert_eq!(err.contains("not trusted"), code == 1, "{err}");
+    }
+}
+
 /// Another folder than `template/`, and a release without it: never an empty template, which
 /// would delete the project's files.
 #[test]

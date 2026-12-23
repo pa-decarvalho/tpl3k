@@ -65,7 +65,7 @@ pub fn pick_tag<'a>(
 /// Whether the locked revision still answers what the layer asks: then sync keeps it, and
 /// only `upgrade` moves it.
 pub fn still_locked(layer: &Layer, locked: &LockLayer) -> bool {
-    if locked.commit.is_none() || locked.src != layer.src {
+    if locked.commit.is_none() || !layer.is_locked_as(locked) {
         return false;
     }
     let tag = locked.resolved_version.as_deref();
@@ -613,6 +613,7 @@ default = 1
             src: "git+https://h/t.git".into(),
             resolved_version: tag.map(String::from),
             commit: Some("9f2c1e7aa".into()),
+            path: None,
             answers: toml::Table::new(),
             exports: toml::Table::new(),
         };
@@ -652,5 +653,10 @@ default = 1
         let mut moved = locked(None);
         moved.src = "git+https://h/other.git".into();
         assert!(!still_locked(&layer(""), &moved));
+        // Another folder of the same repository.
+        assert!(!still_locked(&layer("path = \"python\""), &locked(None)));
+        let mut folder = locked(None);
+        folder.path = Some("python".into());
+        assert!(still_locked(&layer("path = \"python\""), &folder));
     }
 }

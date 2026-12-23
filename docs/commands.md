@@ -19,7 +19,9 @@
 `gl:<group>/<project>` for GitLab (subgroups too). The manifest keeps the
 full URL, `https://github.com/<owner>/<repo>.git`: write that one in
 `.tpl3k/project.toml` and in `trusted_sources`. A local folder whose name
-starts with `gh:` is `./gh:…`.
+starts with `gh:` is `./gh:…`. After a Git source, `//<path>` names a
+[folder of the repository](several-templates.md#several-templates-in-one-repository):
+`gh:<owner>/<repo>//python`.
 
 ## Options
 

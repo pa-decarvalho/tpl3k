@@ -124,11 +124,11 @@ pub enum Error {
     #[diagnostic(code(tpl3k::render::not_utf8))]
     NotUtf8(String),
 
-    #[error("rendered path {0:?} leaves the project, is malformed or is tpl3k's own")]
+    #[error("path {0:?} leaves its folder, is malformed or is tpl3k's own")]
     #[diagnostic(
         code(tpl3k::render::path),
         help(
-            "a rendered path is relative, `/` separated, without `.`, `..` or empty parts, and \
+            "a path is relative, `/` separated, without `.`, `..` or empty parts, and \
               not under .tpl3k/"
         )
     )]

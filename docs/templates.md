@@ -519,7 +519,7 @@ message_after_upgrade = "Read CHANGELOG.md for what changed."
 ```
 
 `message_after_generate`: after the layer's first sync (`init`, `add`, or a
-new `src`). `message_after_upgrade`: after a sync that moved a Git layer to
+new `src` or `path`). `message_after_upgrade`: after a sync that moved a Git layer to
 another commit (`upgrade`, a new `version`), even when no file changed; never
 for a local folder. Printed also when a migration or a hook failed. A message
 is text, not code: it needs no [trust](#trust), and its control characters
@@ -583,7 +583,7 @@ when = "{{ use_uv }}"  # optional, rendered with the answers
 - `on = "sync"`, the default: after each sync that writes, merges, moves or
   deletes a file of the layer, the first one included. A sync that changes
   nothing runs none. `on = "generate"`: only at the layer's first sync
-  (`init`, `add`, or a new `src`).
+  (`init`, `add`, or a new `src` or `path`).
 - In their order, layer by layer, after the migrations' `after` commands; in
   the same shell, with `TPL3K_LAYER` and `TPL3K_FIRST` (`true` at the first
   sync).
@@ -600,7 +600,8 @@ Migrations and hooks run the template's code on the user's machine: only for
 a source the user trusts, `--trust` or `trusted_sources` in `~/.config/tpl3k/config.toml`
 (`$XDG_CONFIG_HOME/tpl3k/config.toml` when set), each a prefix of the
 manifest's `src` (a `git+` in front is left out on both sides; a `src` with
-`..` or `.` in its path is never trusted by the list):
+`..` or `.` in its path is never trusted by the list; a template in a folder is
+`<src>//<path>`, so its repository trusts it, or that folder, or one above):
 
 ```toml
 trusted_sources = ["https://github.com/my-org/"]   # end with "/": not my-org-evil/
