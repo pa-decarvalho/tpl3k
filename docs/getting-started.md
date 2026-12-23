@@ -241,6 +241,19 @@ file: keep what you want, remove the markers; for a binary, delete the
 `.tpl3k-new`. That is all: `tpl3k status` no longer shows it in conflict, and
 the next `tpl3k sync` records it in the lock (commit it).
 
+## Start over
+
+To generate the project again as if for the first time, for example after a
+messy merge: commit, delete `.tpl3k/project.lock`, then run `tpl3k sync`.
+
+- Your answers stay: they are in `project.toml`.
+- A file that differs from the template's version ends in a conflict (with the
+  `overwrite` strategy, it is replaced). Delete it first to get the template's
+  version back without a conflict.
+- A file you had deleted comes back.
+- The templates are taken at the newest version `project.toml` allows, and
+  their `on = "generate"` hooks run again.
+
 ## Check it in CI
 
 `tpl3k check` never asks and changes nothing; it fails (exit code `3`) when
