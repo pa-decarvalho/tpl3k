@@ -108,7 +108,11 @@ impl ScreenSpec {
     /// character), a text nobody could read.
     pub fn mistake(&self) -> Option<String> {
         if let Some(title) = &self.title {
-            let shown = |c: char| c.is_alphanumeric() || c.is_ascii_punctuation() || c == ' ';
+            // Hangul's fillers are letters that show nothing.
+            let blank = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'];
+            let shown = |c: char| {
+                (c.is_alphanumeric() && !blank.contains(&c)) || c.is_ascii_punctuation() || c == ' '
+            };
             if title.trim().is_empty() || title.chars().count() > TITLE || !title.chars().all(shown)
             {
                 return Some(format!(
@@ -156,6 +160,7 @@ mod tests {
             "title = \" \"",
             "title = \"a\\u001b[2J\"",
             "title = \"a\\u202eb\"",
+            "title = \"\\u3164\"",
             &long,
         ] {
             assert!(mistake(bad).unwrap().contains("`title` is"), "{bad}");

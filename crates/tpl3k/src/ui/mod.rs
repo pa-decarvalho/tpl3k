@@ -80,11 +80,11 @@ pub fn ask(pages: &[Page], typed: &[toml::Table], at: &Context) -> io::Result<Op
     }
     // The user's theme (#229), read only when the screen opens: a mistake in the config does
     // not stop a sync that asks nothing.
-    let theme = match at.color {
-        Some(false) => Some("none".to_owned()),
-        _ => crate::trust::theme().map_err(|e| io::Error::other(e.to_string()))?,
+    let theme = crate::trust::theme().map_err(|e| io::Error::other(e.to_string()))?;
+    let colors = match at.color {
+        Some(false) => draw::Colors::None,
+        always => draw::Colors::detect(theme.as_deref(), always.is_some()),
     };
-    let colors = draw::Colors::detect(theme.as_deref(), at.color == Some(true));
     let own = match theme.as_deref() {
         None | Some("3000" | "terminal" | "none") => None,
         Some(name) => {

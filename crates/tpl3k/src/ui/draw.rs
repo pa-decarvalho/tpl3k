@@ -439,6 +439,8 @@ fn popup(frame: &mut Frame, body: Rect, form: &mut Form) {
                     (false, false) => "○ ",
                 };
                 let line = Line::from(vec![
+                    // Not by its background alone: a theme's may be close to the popup's.
+                    Span::styled(if i == *at { "▌" } else { " " }, fg(PINK)),
                     Span::styled(mark, fg(if on { TEAL } else { DIM })),
                     Span::styled(field.q.label(i), fg(CHROME)),
                 ]);
@@ -684,8 +686,8 @@ fn themed(c: Color, palette: &Palette) -> Color {
         TEAL => rgb(palette.secondary),
         YELLOW => rgb(palette.highlight),
         RED => rgb(palette.error),
-        // The logo's, between the two.
-        ORANGE => mix(palette.highlight.0, palette.accent.0, 0.5),
+        // The logo's: no key of its own, nor a mix that no contrast check has seen.
+        ORANGE => rgb(palette.accent),
         // The neon line, from PINK to TEAL: its red says how far.
         _ => {
             let far = f32::from(0xff - red) / f32::from(0xffu8 - 0x22);
@@ -816,7 +818,8 @@ fn letters(title: &str) -> Vec<(char, Color)> {
     let chars: Vec<char> = title.trim().chars().collect();
     let last = chars.iter().rposition(|c| *c == ' ').map_or(0, |i| i + 1);
     let color = |i: usize| match i.checked_sub(last) {
-        None => [CHROME, SILVER, DIM][i * 3 / last],
+        // `last - 1`: without the space.
+        None => [CHROME, SILVER, DIM][(i * 3 / (last - 1)).min(2)],
         Some(0) => YELLOW,
         Some(_) if i + 1 == chars.len() => PINK,
         Some(_) => ORANGE,
@@ -1116,6 +1119,11 @@ default = []
                 .collect::<String>()
         };
         let (first, second) = (line(0), line(1));
+        let colors: Vec<_> = letters(TITLE).into_iter().map(|(_, c)| c).collect();
+        assert_eq!(colors[..3], [CHROME; 3]);
+        assert_eq!(colors[3..6], [SILVER; 3]);
+        assert_eq!(colors[6..9], [DIM; 3]);
+        assert_eq!(colors[10..], [YELLOW, ORANGE, ORANGE, PINK]);
         assert!(first.starts_with(" ▀▀██▀▀ ██▀▀ █▄ ▄█"), "{first}");
         assert!(second.starts_with("   ██   █▄▄▄ █ ▀ █"), "{second}");
         assert!(
@@ -1328,7 +1336,7 @@ default = []
         at.refused = Some("n: c1 is refused\nby a check".into());
         let text = screen(form, &spec, &at).0.join("\n");
         assert!(text.contains("✗ n: c1 is refused · by a check"), "{text}");
-        assert!(text.contains("○ c26"), "{text}");
+        assert!(text.contains("▌○ c26"), "{text}");
     }
 
     #[test]

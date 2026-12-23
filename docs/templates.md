@@ -321,14 +321,16 @@ These colours are the default's.
   character has one (`A` to `Z`, `0` to `9`, `-`, `.`), else in plain text.
   `tpl3k` stays on its right, with its version under it when the title is big.
 - A text colour too close to `background`, `popup` or `selection` is an
-  error: for a light theme, give them all.
+  error: for a light theme, give them all. Checked as written: 256 colours
+  round them, try yours with `TERM=xterm-256color COLORTERM=` too.
 - With several templates, the first one that has a `[screen]` gives both.
 - The user's `theme` wins over the colours
   ([getting started](getting-started.md)). They need 256 colours or more: a
   terminal of 16 keeps the default's.
 
 The same file in `~/.config/tpl3k/themes/` is a user's theme. An older tpl3k
-refuses a `[screen]` in `template.toml`: set `min_tool_version`.
+refuses a template with a `[screen]`, wherever it is: set `min_tool_version`
+to the release you write the template with.
 
 ## Several layers
 
