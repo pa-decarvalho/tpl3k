@@ -403,6 +403,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   <name>` and `remove <name>` are) still renders every layer, so a collision is found,
   but writes only that layer's files; the other layers' files and lock
   entries stay as they were.
+  `--restore` with it stays in that layer: a deleted file of another one is an
+  error that gives the command for its layer (#82), not restored anyway, which
+  would mix the two options.
 
 - A project that already exists needs no option (#109): its files have no
   base, so the "new" rows of the table apply. Rejected: `init --adopt`, a

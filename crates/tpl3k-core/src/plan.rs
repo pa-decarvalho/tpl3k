@@ -161,6 +161,12 @@ pub fn plan(
             .collect();
         if inputs.layer.is_some_and(|l| !names.iter().any(|n| n == l)) {
             if let Some(locked) = old.files.get(path) {
+                if inputs.restore == Some(path) && !inputs.local.contains_key(path) {
+                    return Err(Error::RestoreOtherLayer {
+                        path: path.clone(),
+                        layer: names[0].clone(),
+                    });
+                }
                 files.insert(path.clone(), locked.clone());
             }
             continue;
@@ -1657,6 +1663,18 @@ mod tests {
         assert!(!w.lock.files["d"].deleted);
         let p = w.try_sync(&s, &v2, &r, Some("a"));
         assert!(matches!(p, Err(Error::NothingToRestore(_))));
+
+        // `sync o --restore`: a deleted file of another layer is named with its layer.
+        w.files.remove("d");
+        let o = tree(&[("o", "1\n")]);
+        for (path, other) in [("d", true), ("a", false)] {
+            match w.sync_layers(&s, &[("t", &v2), ("o", &o)], &r, Some(path), Some("o")) {
+                Err(Error::RestoreOtherLayer { layer, .. }) => assert!(other && layer == "t"),
+                Err(Error::NothingToRestore(_)) => assert!(!other),
+                p => panic!("{path}: {p:?}"),
+            }
+        }
+        w.try_sync(&s, &v2, &r, Some("d")).unwrap();
 
         // b and c no longer generated: changed locally, kept; a unchanged, deleted.
         let v3 = tree(&[("d", "1\n"), ("e", "2\n")]);
